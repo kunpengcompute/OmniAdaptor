@@ -34,6 +34,8 @@ public class ValidateOperatorStrategyFactory {
         strategyMap.put("WindowDeduplicate", new ValidateWindowDeduplicateOPStrategy());
         strategyMap.put("WatermarkAssigner", new ValidateWatermarkOPStrategy());
         strategyMap.put("Rank", new ValidateRankOPStrategy());
+        strategyMap.put("Limit", new ValidateLimitOPStrategy());
+        strategyMap.put("WindowTableFunction", new ValidateWindowTableFunctionOPStrategy());
     }
 
     public static AbstractValidateOperatorStrategy getStrategy(String operatorName) {

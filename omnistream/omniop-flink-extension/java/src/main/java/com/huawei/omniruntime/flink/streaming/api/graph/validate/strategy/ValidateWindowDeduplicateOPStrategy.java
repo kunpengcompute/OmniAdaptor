@@ -32,12 +32,19 @@ public final class ValidateWindowDeduplicateOPStrategy extends AbstractValidateO
     }
 
     private boolean isSupported(Map<String, Object> info) {
-        if (info == null || !"WINDOW_DEDUPLICATE".equals(info.get("nativeOperatorKind"))
+        if (info == null) {
+            return false;
+        }
+        if (!"WINDOW_DEDUPLICATE".equals(info.get("nativeOperatorKind"))
                 || !Boolean.TRUE.equals(info.get("isRowtime"))
-                || !(info.get("keepLastRow") instanceof Boolean)
-                || !Arrays.asList("UTC", "Z").contains(info.get("shiftTimeZone"))
-                || !Arrays.asList("TUMBLE", "HOP", "CUMULATE").contains(info.get("windowKind"))
-                || !(info.get("inputTypes") instanceof List) || !(info.get("outputTypes") instanceof List)
+                || !(info.get("keepLastRow") instanceof Boolean)) {
+            return false;
+        }
+        if (!Arrays.asList("UTC", "Z").contains(info.get("shiftTimeZone"))
+                || !Arrays.asList("TUMBLE", "HOP", "CUMULATE").contains(info.get("windowKind"))) {
+            return false;
+        }
+        if (!(info.get("inputTypes") instanceof List) || !(info.get("outputTypes") instanceof List)
                 || !(info.get("grouping") instanceof List)) {
             return false;
         }

@@ -42,7 +42,7 @@ public class KafkaFormatPojo {
 
     private List<String> outputTypes;
 
-    private Boolean upsertMode;
+    private Boolean upsertMode = false;
 
     private List<Integer> keyProjection;
 

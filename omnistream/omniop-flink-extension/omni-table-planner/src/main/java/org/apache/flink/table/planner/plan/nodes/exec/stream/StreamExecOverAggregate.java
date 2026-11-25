@@ -105,7 +105,9 @@ import static org.apache.flink.util.Preconditions.checkNotNull;
  * <p>OmniStream native patch: when the OVER window matches the native v1 whitelist
  * (processing-time frames - UNBOUNDED PRECEDING, ROWS N PRECEDING or RANGE
  * &lt;interval&gt; PRECEDING -, no constant arguments, no FILTER clause, no DISTINCT,
- * aggregate functions limited to SUM/COUNT/MAX/MIN over BIGINT, partition keys
+ * aggregate functions limited to SUM/COUNT over BIGINT plus MAX/MIN on the
+ * unbounded frame only (the native MinMaxFunction has no retract, so the
+ * bounded frames stay on the Java path for MAX/MIN), partition keys
  * over the native key whitelist), the transformation description is extended
  * with a JSON payload carrying the matching "processFunction" marker
  * ("ProcTimeUnboundedPrecedingFunction" for the unbounded frame,
@@ -455,9 +457,21 @@ public class StreamExecOverAggregate extends ExecNodeBase<RowData>
         if (!constants.isEmpty()) {
             return false;
         }
+        final boolean boundedFrame = boundedRowsFrame || boundedRangeFrame;
         for (AggregateCall aggCall : group.getAggCalls()) {
             String functionName = extractAggFunctionName(aggCall);
             if (!NATIVE_AGG_FUNCTIONS.contains(functionName)) {
+                return false;
+            }
+            // The bounded frames (ROWS N PRECEDING / RANGE <interval> PRECEDING)
+            // retract evicted inputs, but the native MinMaxFunction has no
+            // retract implementation (Java uses MaxWithRetract/MinWithRetract
+            // there), so a bounded MAX/MIN would silently keep a stale value
+            // after eviction. Unbounded never retracts, so MAX/MIN stay
+            // eligible there. Defense in depth: the C++ bounded operators
+            // reject MAX/MIN at construction and ValidateOverAggOPStrategy
+            // rejects them in the injected JSON (2026-11-25 review).
+            if (boundedFrame && ("MAX".equals(functionName) || "MIN".equals(functionName))) {
                 return false;
             }
             // v1 has no FILTER / DISTINCT support in the native operator.

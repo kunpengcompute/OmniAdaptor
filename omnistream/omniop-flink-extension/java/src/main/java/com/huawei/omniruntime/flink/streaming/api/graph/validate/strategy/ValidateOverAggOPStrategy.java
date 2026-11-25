@@ -153,6 +153,18 @@ public class ValidateOverAggOPStrategy extends AbstractValidateOperatorStrategy 
                 LOG.info("OverAggregate does not support aggCall {}", name);
                 return false;
             }
+            // The bounded frames retract evicted inputs, but the native
+            // MinMaxFunction has no retract implementation (Java uses
+            // MaxWithRetract/MinWithRetract there), so a bounded MAX/MIN
+            // would silently keep a stale value after eviction. The unbounded
+            // frame never retracts, so MAX/MIN stay valid there. Mirrors the
+            // planner's isNativeEligible gate and the C++ bounded operators'
+            // construction-time rejection (2026-11-25 review).
+            if ((rowsBoundedFrame || rangeBoundedFrame)
+                    && ("MAX".equals(functionName) || "MIN".equals(functionName))) {
+                LOG.info("OverAggregate bounded frames do not support MAX/MIN (no native retract): {}", name);
+                return false;
+            }
 
             List<Integer> argIndexes = (ArrayList<Integer>) aggregateCallMap.get("argIndexes");
             if (argIndexes != null && !argIndexes.isEmpty()) {

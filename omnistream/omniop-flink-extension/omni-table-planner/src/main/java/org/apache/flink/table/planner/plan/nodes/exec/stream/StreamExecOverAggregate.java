@@ -103,13 +103,16 @@ import static org.apache.flink.util.Preconditions.checkNotNull;
  * Stream {@link ExecNode} for time-based over operator.
  *
  * <p>OmniStream native patch: when the OVER window matches the native v1 whitelist
- * (processing-time frames - UNBOUNDED PRECEDING or ROWS N PRECEDING -, no constant
- * arguments, no FILTER clause, no DISTINCT, aggregate functions limited to
- * SUM/COUNT/MAX/MIN over BIGINT, partition keys over the native key whitelist), the
- * transformation description is extended with a JSON payload carrying the matching
- * "processFunction" marker ("ProcTimeUnboundedPrecedingFunction" for the unbounded
- * frame, "ProcTimeRowsBoundedPrecedingFunction" plus the "precedingOffset" window
- * size for the ROWS-bounded frame) and all the metadata the native operator needs.
+ * (processing-time frames - UNBOUNDED PRECEDING, ROWS N PRECEDING or RANGE
+ * &lt;interval&gt; PRECEDING -, no constant arguments, no FILTER clause, no DISTINCT,
+ * aggregate functions limited to SUM/COUNT/MAX/MIN over BIGINT, partition keys
+ * over the native key whitelist), the transformation description is extended
+ * with a JSON payload carrying the matching "processFunction" marker
+ * ("ProcTimeUnboundedPrecedingFunction" for the unbounded frame,
+ * "ProcTimeRowsBoundedPrecedingFunction" plus the "precedingOffset" window
+ * size for the ROWS-bounded frame, "ProcTimeRangeBoundedPrecedingFunction"
+ * plus the "precedingTimeBoundary" window interval in milliseconds for the
+ * RANGE-bounded frame) and all the metadata the native operator needs.
  * OmniGraphOverride picks the marker up at job-graph time and routes the vertex to
  * the native operator. Everything outside the whitelist keeps the plain planner
  * description and therefore stays on the Java path (silent fallback,
@@ -140,6 +143,19 @@ public class StreamExecOverAggregate extends ExecNodeBase<RowData>
      */
     private static final String NATIVE_ROWS_BOUNDED_PROCESS_FUNCTION =
             "ProcTimeRowsBoundedPrecedingFunction";
+
+    /**
+     * Native marker for the RANGE-bounded variant, matched by
+     * StreamOperatorFactory (C++). Its description additionally carries the
+     * "precedingTimeBoundary" window interval in MILLISECONDS (SQL
+     * "RANGE &lt;interval&gt; PRECEDING"): the timer-driven native operator
+     * registers processing-time timers at currentTime + 1 and cleans state
+     * up at 1.5x the boundary, mirroring the Java function. The field name
+     * deliberately differs from "precedingOffset" (a row count, N+1) so the
+     * two bounded shapes can never be confused on either side.
+     */
+    private static final String NATIVE_RANGE_BOUNDED_PROCESS_FUNCTION =
+            "ProcTimeRangeBoundedPrecedingFunction";
 
     /**
      * Native v1 aggregate whitelist (mirrors ValidateOverAggOPStrategy).
@@ -257,18 +273,27 @@ public class StreamExecOverAggregate extends ExecNodeBase<RowData>
                         && group.getLowerBound().isUnbounded()
                         && group.getUpperBound().isCurrentRow();
 
-        // The bounded native-eligible frame: ROWS N PRECEDING -> CURRENT ROW.
-        // The RANGE bounded window needs timer-deferred emission and stays on
-        // the Java path in v1.
+        // The bounded native-eligible frames: ROWS N PRECEDING -> CURRENT ROW
+        // (window size in rows) and RANGE <interval> PRECEDING -> CURRENT ROW
+        // (window size in milliseconds; the native operator defers emission
+        // through processing-time timers, exactly like the Java function).
         final boolean boundedRowsFrame =
                 group.getLowerBound().isPreceding()
                         && !group.getLowerBound().isUnbounded()
                         && group.getUpperBound().isCurrentRow()
                         && group.isRows();
 
-        // Window size in rows for the ROWS-bounded frame, assigned in the
-        // bounded branch below (N+1 rows including the current row); 0 marks
-        // "not applicable" (unbounded frame, never injected downstream).
+        final boolean boundedRangeFrame =
+                group.getLowerBound().isPreceding()
+                        && !group.getLowerBound().isUnbounded()
+                        && group.getUpperBound().isCurrentRow()
+                        && !group.isRows();
+
+        // Window size for the bounded frames, assigned in the bounded branch
+        // below: ROWS N PRECEDING -> N+1 rows including the current row;
+        // RANGE <interval> PRECEDING -> the interval in milliseconds (the
+        // +1 row adjustment only applies to ROWS). 0 marks "not applicable"
+        // (unbounded frame, never injected downstream).
         long precedingOffset = 0L;
 
         final CodeGeneratorContext ctx =
@@ -338,12 +363,19 @@ public class StreamExecOverAggregate extends ExecNodeBase<RowData>
         transform.setStateKeyType(selector.getProducedType());
 
         // OmniStream native path: only the v1 whitelist (proc-time UNBOUNDED
-        // PRECEDING or ROWS N PRECEDING, plain single-argument
-        // SUM/COUNT/MAX/MIN over BIGINT, native key types, no constants /
-        // FILTER / DISTINCT) receives the JSON description; everything else
-        // keeps the plain planner description and falls back to Java at
-        // graph-validation time.
-        if (isNativeEligible(unboundedFrame, boundedRowsFrame, rowTimeIdx, constants, group, inputRowType)) {
+        // PRECEDING, ROWS N PRECEDING or RANGE <interval> PRECEDING, plain
+        // single-argument SUM/COUNT/MAX/MIN over BIGINT, native key types, no
+        // constants / FILTER / DISTINCT) receives the JSON description;
+        // everything else keeps the plain planner description and falls back
+        // to Java at graph-validation time.
+        if (isNativeEligible(
+                unboundedFrame,
+                boundedRowsFrame,
+                boundedRangeFrame,
+                rowTimeIdx,
+                constants,
+                group,
+                inputRowType)) {
             final AggregateInfoList aggInfoList =
                     AggregateUtil.transformToStreamAggregateInfoList(
                             planner.getTypeFactory(),
@@ -362,6 +394,23 @@ public class StreamExecOverAggregate extends ExecNodeBase<RowData>
                             .map(LogicalTypeDataTypeConverter::fromDataTypeToLogicalType)
                             .toArray(LogicalType[]::new);
             String oldDescription = transform.getDescription();
+            final String processFunction;
+            Long precedingOffsetPayload = null;
+            Long precedingTimeBoundaryPayload = null;
+            if (unboundedFrame) {
+                processFunction = NATIVE_PROCESS_FUNCTION;
+            } else if (boundedRowsFrame) {
+                processFunction = NATIVE_ROWS_BOUNDED_PROCESS_FUNCTION;
+                precedingOffsetPayload = Long.valueOf(precedingOffset);
+            } else {
+                processFunction = NATIVE_RANGE_BOUNDED_PROCESS_FUNCTION;
+                // For the RANGE frame precedingOffset already holds the
+                // window interval in milliseconds (no row-count +1); it is
+                // injected under the distinct "precedingTimeBoundary" name,
+                // the same value the Java function consumes as its
+                // precedingTimeBoundary constructor argument.
+                precedingTimeBoundaryPayload = Long.valueOf(precedingOffset);
+            }
             transform.setDescription(
                     getExtraDescription(
                             oldDescription,
@@ -370,10 +419,9 @@ public class StreamExecOverAggregate extends ExecNodeBase<RowData>
                             aggValueTypes,
                             inputTransform,
                             partitionKeys,
-                            unboundedFrame
-                                    ? NATIVE_PROCESS_FUNCTION
-                                    : NATIVE_ROWS_BOUNDED_PROCESS_FUNCTION,
-                            unboundedFrame ? null : Long.valueOf(precedingOffset)));
+                            processFunction,
+                            precedingOffsetPayload,
+                            precedingTimeBoundaryPayload));
             LOG.info("OverAggregate native description injected for {}", oldDescription);
         }
 
@@ -382,12 +430,13 @@ public class StreamExecOverAggregate extends ExecNodeBase<RowData>
 
     /**
      * Native v1 eligibility. Must stay in sync with the C++ operator whitelist
-     * (ProcTimeUnboundedPrecedingFunction / ProcTimeRowsBoundedPrecedingFunction)
-     * and with ValidateOverAggOPStrategy.
+     * (ProcTimeUnboundedPrecedingFunction / ProcTimeRowsBoundedPrecedingFunction /
+     * ProcTimeRangeBoundedPrecedingFunction) and with ValidateOverAggOPStrategy.
      */
     private boolean isNativeEligible(
             boolean unboundedFrame,
             boolean boundedRowsFrame,
+            boolean boundedRangeFrame,
             int rowTimeIdx,
             List<RexLiteral> constants,
             OverSpec.GroupSpec group,
@@ -397,9 +446,9 @@ public class StreamExecOverAggregate extends ExecNodeBase<RowData>
             return false;
         }
         // v1 native frames: UNBOUNDED PRECEDING -> CURRENT ROW, or the ROWS
-        // N PRECEDING -> CURRENT ROW bounded frame. The RANGE bounded frame
-        // needs timer-deferred emission and stays on the Java path.
-        if (!unboundedFrame && !boundedRowsFrame) {
+        // N PRECEDING / RANGE <interval> PRECEDING bounded frames. Any other
+        // shape (FOLLOWING bounds, mixed bounds) stays on the Java path.
+        if (!unboundedFrame && !boundedRowsFrame && !boundedRangeFrame) {
             return false;
         }
         // v1 does not model constant arguments like SUM(1) (TMP columns).
@@ -464,7 +513,8 @@ public class StreamExecOverAggregate extends ExecNodeBase<RowData>
             Transformation<RowData> inputTransform,
             int[] partitionKeys,
             String processFunction,
-            Long precedingOffset) {
+            Long precedingOffset,
+            Long precedingTimeBoundary) {
         ObjectMapper objectMapper = JacksonMapperFactory.createObjectMapper();
         List<String> inputTypeList = getInputTypes(inputTransform);
         List<String> outputTypeList = getOutputTypes();
@@ -494,6 +544,13 @@ public class StreamExecOverAggregate extends ExecNodeBase<RowData>
         // (unbounded frame) omits the field.
         if (precedingOffset != null) {
             jsonMap.put("precedingOffset", precedingOffset);
+        }
+        // RANGE-bounded contract: the injected window interval in
+        // milliseconds, the same value the Java function consumes as its
+        // precedingTimeBoundary (SQL "RANGE <interval> PRECEDING"); null
+        // (unbounded / ROWS-bounded frame) omits the field.
+        if (precedingTimeBoundary != null) {
+            jsonMap.put("precedingTimeBoundary", precedingTimeBoundary);
         }
         jsonMap.put("originDescription", oldDescription);
         jsonMap.put("inputTypes", inputTypeList);

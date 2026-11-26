@@ -13,6 +13,7 @@ package com.huawei.omniruntime.flink.streaming.api.graph;
 
 import static org.apache.flink.util.Preconditions.checkState;
 
+import com.huawei.omniruntime.flink.configuration.OmniRecoveryOptions;
 import com.huawei.omniruntime.flink.runtime.api.graph.json.operatorchain.OperatorDescriptorHelper;
 import com.huawei.omniruntime.flink.streaming.api.graph.validate.strategy.AbstractValidateOperatorStrategy;
 import com.huawei.omniruntime.flink.streaming.api.graph.validate.strategy.ValidateCalcOPStrategy;
@@ -209,6 +210,7 @@ public final class OmniGraphOverride {
                     "Rank",
                     "Limit",
                     "WindowRank",
+                    "SortLimit",
                     "WindowTableFunction",
                     "SinkMaterializer",
                     "StreamRecordTimestampInserter",
@@ -221,7 +223,7 @@ public final class OmniGraphOverride {
         OP_NAME_OF_SQL.addAll(Arrays.asList("Calc", "GroupAggregate", "LocalGroupAggregate", "GlobalGroupAggregate",
                 "IncrementalGroupAggregate", "Join", "LookupJoin", "WindowAggregate", "WindowJoin", "GroupWindowAggregate",
                 "Deduplicate", "Expand", "GlobalWindowAggregate", "LocalWindowAggregate", "WatermarkAssigner", "Rank",
-                "Limit", "WindowRank", "WindowTableFunction", "StreamRecordTimestampInserter", "ConstraintEnforcer",
+                "Limit", "WindowRank", "SortLimit", "WindowTableFunction", "StreamRecordTimestampInserter", "ConstraintEnforcer",
                 "ChangelogNormalize", "DropUpdateBefore", "SinkMaterializer"));
         // Snapshot the baseline whitelist determined by performanceMode, so that setStateBackend()/setNext()
         // restrictions can be reset per job. Must be taken inside the static block AFTER SUPPORT_OP_NAME is
@@ -662,8 +664,7 @@ public final class OmniGraphOverride {
                 LOG.info("validateVertexChainInfoForOmniTask chainInfo of vertex ID {} "
                                 + "has the operator {} with description {}",
                         vertexID, operatorName, operatorDescription);
-                if (validateOperatorByNameForOmniTask(operatorName, operatorDescription,
-                        node.getOperatorFactory())) {
+                if (validateOperatorByNameForOmniTask(streamGraph, node)) {
                     LOG.info("validateVertexChainInfoForOmniTask chainInfo of vertex ID {} "
                             + ": the operator {} is SUITABLE for OmniTask", vertexID, operatorName);
                 } else {
@@ -987,8 +988,10 @@ public final class OmniGraphOverride {
     }
 
     // true for omniTask
-    private static boolean validateOperatorByNameForOmniTask(String operatorName, String operatorDescription,
-                                                             StreamOperatorFactory operatorFactory) {
+    private static boolean validateOperatorByNameForOmniTask(StreamGraph streamGraph, StreamNode node) {
+        String operatorName = node.getOperatorName();
+        String operatorDescription = node.getOperatorDescription();
+        StreamOperatorFactory<?> operatorFactory = node.getOperatorFactory();
         if (isSource(operatorName)) {
             return validateSource(operatorDescription, operatorFactory);
         } else if (isSink(operatorName)) {
@@ -1018,10 +1021,29 @@ public final class OmniGraphOverride {
                 return false;
             }
 
+            if ("SortLimit".equals(opSimpleName)
+                    && !supportsSortLimitRuntime(streamGraph, node.getParallelism(), jsonMap.get("processFunction"))) {
+                return false;
+            }
             AbstractValidateOperatorStrategy validateStrategy =
                     ValidateOperatorStrategyFactory.getStrategy(opSimpleName);
             return validateStrategy.executeValidateOperator(jsonMap);
         }
+    }
+
+    static boolean supportsSortLimitRuntime(StreamGraph graph, int parallelism, Object processFunction) {
+        if (parallelism != 1 || "compatible".equals(graph.getConfiguration()
+                .get(OmniRecoveryOptions.RECOVERY_SAVEPOINT_FORMAT_OPTION))) {
+            return false;
+        }
+        // These two strategies persist lists of rows in MapState. Heap checkpoints
+        // for these SortLimit states cannot currently be restored.
+        if (isCheckpointingEnabled(graph) && ("AppendOnlyTopNFunction".equals(processFunction)
+                || "RetractableTopNFunction".equals(processFunction))) {
+            StateBackend backend = graph.getStateBackend();
+            return backend != null && !(backend instanceof HashMapStateBackend);
+        }
+        return true;
     }
 
     private static boolean validateConstraintEnforcer() {

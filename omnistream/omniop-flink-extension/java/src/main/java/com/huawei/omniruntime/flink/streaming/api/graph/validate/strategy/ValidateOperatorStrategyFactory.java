@@ -34,6 +34,7 @@ public class ValidateOperatorStrategyFactory {
         strategyMap.put("Deduplicate", new ValidateDeduplicateOPStrategy());
         strategyMap.put("ChangelogNormalize", new ValidateChangelogNormalizeOPStrategy());
         strategyMap.put("WatermarkAssigner", new ValidateWatermarkOPStrategy());
+        strategyMap.put("SortLimit", new ValidateRankOPStrategy(true));
         strategyMap.put("Rank", new ValidateRankOPStrategy());
         strategyMap.put("Limit", new ValidateLimitOPStrategy());
         strategyMap.put("WindowRank", new ValidateWindowRankOPStrategy());

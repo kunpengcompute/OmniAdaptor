@@ -70,6 +70,92 @@ public class ValidateRankOPStrategy extends AbstractValidateOperatorStrategy {
             "TIMESTAMP_WITHOUT_TIME_ZONE(3)",
             "TIMESTAMP_WITH_LOCAL_TIME_ZONE(3)");
 
+    private final boolean sortLimit;
+
+    // SortLimit has a narrower type contract than general Rank. Do not inherit
+    // Rank's DOUBLE support or broaden admission when Rank's whitelist changes.
+    private static final Set<String> SUPPORT_SORT_LIMIT_TYPES = new HashSet<>(Arrays.asList(
+            "INT", "INTEGER", "BIGINT", "BOOLEAN", "DATE", "CHAR", "VARCHAR", "STRING"));
+
+    public ValidateRankOPStrategy() {
+        this(false);
+    }
+
+    ValidateRankOPStrategy(boolean sortLimit) {
+        this.sortLimit = sortLimit;
+    }
+
+    private boolean validateSortLimit(Map<String, Object> info, List<String> inputTypes,
+                                      List<Integer> partitionKeys, List<Integer> sortFields,
+                                      List<Boolean> ascending, String function) {
+        if ("UpdatableTopNFunction".equals(function)
+                || inputTypes == null || !inputTypes.equals(info.get("outputTypes"))) {
+            return false;
+        }
+        if (partitionKeys == null || !partitionKeys.isEmpty()) {
+            return false;
+        }
+        if (!Boolean.FALSE.equals(info.get("outputRankNumber"))
+                || !(info.get("generateUpdateBefore") instanceof Boolean)
+                || !Boolean.FALSE.equals(info.get("stateTtlEnabled"))) {
+            return false;
+        }
+        if (sortFields == null || sortFields.isEmpty() || ascending == null) {
+            return false;
+        }
+        if (ascending.size() != sortFields.size() || ascending.contains(null)) {
+            return false;
+        }
+        Object nullsOrder = info.get("sortNullsIsLast");
+        if (!(nullsOrder instanceof List)) {
+            return false;
+        }
+        List<?> nullsIsLast = (List<?>) nullsOrder;
+        if (nullsIsLast.size() != sortFields.size()
+                || !nullsIsLast.stream().allMatch(Boolean.class::isInstance)) {
+            return false;
+        }
+        Object rankRange = info.get("rankRange");
+        if (!(rankRange instanceof String)) {
+            return false;
+        }
+        Matcher range = RANK_RANGE_PATTERN.matcher((String) rankRange);
+        if (!range.matches()) {
+            return false;
+        }
+        try {
+            int start = Integer.parseInt(range.group(1));
+            int end = Integer.parseInt(range.group(2));
+            if (start < 1 || end < start
+                    || ("FastTop1Function".equals(function) && (start != 1 || end != 1))) {
+                return false;
+            }
+        } catch (NumberFormatException e) {
+            return false;
+        }
+
+        for (String field : inputTypes) {
+            if (!supportsSortLimitType(field)) {
+                return false;
+            }
+        }
+        for (Integer index : sortFields) {
+            if (index == null || index < 0 || index >= inputTypes.size()) {
+                return false;
+            }
+        }
+        return validateFirstNFunction(info, inputTypes, sortFields, ascending);
+    }
+
+    private static boolean supportsSortLimitType(String field) {
+        String type = normalizeType(field);
+        // Native temporal slots retain millisecond precision. Higher precision
+        // must stay in Flink rather than silently lose fractional digits.
+        return type != null && (SUPPORT_SORT_LIMIT_TYPES.contains(type)
+                || type.matches("(TIME_WITHOUT_TIME_ZONE|TIMESTAMP_WITHOUT_TIME_ZONE"
+                        + "|TIMESTAMP_WITH_LOCAL_TIME_ZONE)\\([0-3]\\)"));
+    }
+
     /**
      * Rank-scoped data-type validation: shared whitelist plus the createOutputBatch-function
      * extras (DOUBLE/DATE) when {@code allowRankExtraTypes} is true.
@@ -123,6 +209,10 @@ public class ValidateRankOPStrategy extends AbstractValidateOperatorStrategy {
             return false;
         }
 
+        if (sortLimit) {
+            return validateSortLimit(operatorInfoMap, inputTypeList, partitionKeys,
+                    sortFieldIds, sortAscendingOrders, rankFunction);
+        }
         if (CollectionUtil.isNullOrEmpty(partitionKeys) || CollectionUtil.isNullOrEmpty(inputTypeList)) {
             LOG.info("failed inside isNull or empty check");
             return false;

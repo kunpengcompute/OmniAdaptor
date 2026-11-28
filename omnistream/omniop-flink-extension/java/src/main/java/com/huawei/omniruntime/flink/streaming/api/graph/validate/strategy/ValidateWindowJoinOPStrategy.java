@@ -27,11 +27,6 @@ public class ValidateWindowJoinOPStrategy extends AbstractValidateOperatorStrate
             new HashSet<>(Arrays.asList("InnerJoin", "LeftOuterJoin", "RightOuterJoin", "FullOuterJoin"));
     private static final Set<String> SUPPORT_TIME_TYPE = new HashSet<>(Collections.singletonList("event"));
 
-    // The native WindowJoin key selector only carries the BIGINT and string (VARCHAR/STRING)
-    // families. Any other equi join-key type falls back to Flink.
-    private static final Set<String> SUPPORT_JOIN_KEY_TYPES =
-            new HashSet<>(Arrays.asList("BIGINT", "VARCHAR", "STRING"));
-
     // All outer joins (Left/Right/Full) share the same ordinary-column type policy.
     private static final Set<String> OUTER_JOIN_TYPES =
             new HashSet<>(Arrays.asList("LeftOuterJoin", "RightOuterJoin", "FullOuterJoin"));
@@ -70,22 +65,9 @@ public class ValidateWindowJoinOPStrategy extends AbstractValidateOperatorStrate
             return false;
         }
 
-        // Equi condition: the business join keys must be BIGINT or string (VARCHAR/STRING).
-        // Window start/end equalities are stripped from the join spec by the planner and are
-        // therefore not part of leftJoinKey/rightJoinKey here.
         for (int i = 0; i < leftJoinKey.size(); i++) {
-            String leftRaw = stripNotNull(leftInputTypes.get(leftJoinKey.get(i)));
-            String rightRaw = stripNotNull(rightInputTypes.get(rightJoinKey.get(i)));
-            String leftType = normalizeJoinKeyType(leftRaw);
-            String rightType = normalizeJoinKeyType(rightRaw);
-
-            if (leftType == null || !SUPPORT_JOIN_KEY_TYPES.contains(leftType)) {
-                LOG.warn("WindowJoin join key type must be BIGINT or STRING. leftType = {}", leftRaw);
-                return false;
-            }
-            if (!leftType.equals(rightType)) {
-                LOG.warn("WindowJoin join key types are not equal. leftType = {}, rightType = {}",
-                        leftRaw, rightRaw);
+            if (!validateJoinKeyType(leftInputTypes.get(leftJoinKey.get(i)), rightInputTypes.get(rightJoinKey.get(i)))) {
+                LOG.warn("The equiCondition of WindowJoin is not supported");
                 return false;
             }
         }
@@ -174,22 +156,4 @@ public class ValidateWindowJoinOPStrategy extends AbstractValidateOperatorStrate
         return ValidateCalcOPStrategy.validateCalcExpr(condition, inputSize);
     }
 
-    /**
-     * Normalizes an equi join-key type to the native key family. VARCHAR(n) and STRING are both
-     * carried as OMNI_VARCHAR. Any other type (INTEGER/DATE/BOOLEAN/CHAR/TIME/TIMESTAMP/...)
-     * returns null so the vertex falls back to Flink.
-     */
-    private String normalizeJoinKeyType(String dataType) {
-        String type = stripNotNull(dataType);
-        if (type == null) {
-            return null;
-        }
-        if (type.matches("^VARCHAR\\([^)]*\\)$") || "STRING".equals(type)) {
-            return "VARCHAR";
-        }
-        if ("BIGINT".equals(type)) {
-            return "BIGINT";
-        }
-        return null;
-    }
 }

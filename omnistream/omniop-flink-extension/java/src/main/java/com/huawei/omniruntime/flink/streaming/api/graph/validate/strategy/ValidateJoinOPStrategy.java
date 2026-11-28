@@ -16,9 +16,7 @@ import static org.apache.flink.util.Preconditions.checkState;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -30,7 +28,6 @@ public class ValidateJoinOPStrategy extends AbstractValidateOperatorStrategy {
     // LeftSemiJoin (EXISTS) / LeftAntiJoin (NOT EXISTS) share StreamingSemiAntiJoinOperator.
     private static final Set<String> SUPPORT_JOIN_TYPE =
         new HashSet<>(Arrays.asList("InnerJoin", "LeftOuterJoin", "RightOuterJoin", "FullOuterJoin", "LeftSemiJoin", "LeftAntiJoin"));
-    private static final List<String> SUPPORT_JOIN_KEY_TYPES = Collections.singletonList("BIGINT");
 
     private static boolean nonEquiConditionCheck(Map<String, Object> condition, int inputSize) {
         checkState(condition.get("exprType") instanceof String);
@@ -73,17 +70,9 @@ public class ValidateJoinOPStrategy extends AbstractValidateOperatorStrategy {
             return false;
         }
 
-        // Checks if key types are equal and must be BIGINT
         for (int i = 0; i < leftJoinKey.size(); i++) {
-            String leftType = stripNotNull(leftInputTypes.get(leftJoinKey.get(i)));
-            String rightType = stripNotNull(rightInputTypes.get(rightJoinKey.get(i)));
-            if (!SUPPORT_JOIN_KEY_TYPES.contains(leftType)) {
-                LOG.warn("Join Key type must be BIGINT. leftType = {} (original: {})", leftType, leftInputTypes.get(leftJoinKey.get(i)));
-                return false;
-            }
-            if (!leftType.equals(rightType)) {
-                LOG.warn("Join Key types are not equal. leftType = {}, rightType = {}",
-                        leftInputTypes.get(leftJoinKey.get(i)), rightInputTypes.get(rightJoinKey.get(i)));
+            if (!validateJoinKeyType(leftInputTypes.get(leftJoinKey.get(i)), rightInputTypes.get(rightJoinKey.get(i)))) {
+                LOG.warn("The equiCondition of Join is not supported");
                 return false;
             }
         }

@@ -36,13 +36,17 @@ public class KafkaFormatPojo {
 
     private String deserializationSchema;
 
+    private boolean ignoreParseErrors;
+
+    private boolean failOnMissingField;
+
     private boolean hasMetadata;
 
     private List<String> outputNames;
 
     private List<String> outputTypes;
 
-    private Boolean upsertMode = false;
+    private boolean upsertMode;
 
     private List<Integer> keyProjection;
 
@@ -116,6 +120,22 @@ public class KafkaFormatPojo {
         this.deserializationSchema = deserializationSchema;
     }
 
+    public boolean isIgnoreParseErrors() {
+        return ignoreParseErrors;
+    }
+
+    public void setIgnoreParseErrors(boolean ignoreParseErrors) {
+        this.ignoreParseErrors = ignoreParseErrors;
+    }
+
+    public boolean isFailOnMissingField() {
+        return failOnMissingField;
+    }
+
+    public void setFailOnMissingField(boolean failOnMissingField) {
+        this.failOnMissingField = failOnMissingField;
+    }
+
     public boolean isHasMetadata() {
         return hasMetadata;
     }
@@ -140,11 +160,11 @@ public class KafkaFormatPojo {
         this.outputTypes = outputTypes;
     }
 
-    public Boolean getUpsertMode() {
+    public boolean getUpsertMode() {
         return upsertMode;
     }
 
-    public void setUpsertMode(Boolean upsertMode) {
+    public void setUpsertMode(boolean upsertMode) {
         this.upsertMode = upsertMode;
     }
 

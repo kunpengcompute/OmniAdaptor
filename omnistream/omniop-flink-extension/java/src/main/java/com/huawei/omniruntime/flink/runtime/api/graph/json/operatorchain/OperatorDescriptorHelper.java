@@ -822,6 +822,9 @@ public class OperatorDescriptorHelper {
         if (type instanceof DoubleType) {
             return "DOUBLE";
         }
+        if (type instanceof FloatType) {
+            return "FLOAT";
+        }
         if (type instanceof VarCharType) {
             return "VARCHAR";
         }

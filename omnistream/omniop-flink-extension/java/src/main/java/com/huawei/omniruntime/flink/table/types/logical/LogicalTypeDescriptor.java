@@ -16,6 +16,7 @@ import org.apache.flink.table.types.logical.BooleanType;
 import org.apache.flink.table.types.logical.CharType;
 import org.apache.flink.table.types.logical.DecimalType;
 import org.apache.flink.table.types.logical.DoubleType;
+import org.apache.flink.table.types.logical.FloatType;
 import org.apache.flink.table.types.logical.IntType;
 import org.apache.flink.table.types.logical.LocalZonedTimestampType;
 import org.apache.flink.table.types.logical.LogicalType;
@@ -62,6 +63,8 @@ public class LogicalTypeDescriptor {
     public static final String CHAR = "CHAR";
 
     public static final String DOUBLE = "DOUBLE";
+
+    public static final String FLOAT = "FLOAT";
 
     // the type format should be
     //  { type : "typename",
@@ -165,6 +168,10 @@ public class LogicalTypeDescriptor {
         return createBasicTypeObject(DOUBLE, doubleType.isNullable());
     }
 
+    public static JSONObject createJSONDescriptorFloatType(FloatType floatType) {
+        return createBasicTypeObject(FLOAT, floatType.isNullable());
+    }
+
     /**
      * 生成 csvSpec.fields[] 用的类型描述，native 侧按同样的 logicalType 名解析；
      * 不支持的类型返回 null。
@@ -196,6 +203,9 @@ public class LogicalTypeDescriptor {
         }
         if (type instanceof DoubleType) {
             return createJSONDescriptorDoubleType((DoubleType) type);
+        }
+        if (type instanceof FloatType) {
+            return createJSONDescriptorFloatType((FloatType) type);
         }
         return null;
     }

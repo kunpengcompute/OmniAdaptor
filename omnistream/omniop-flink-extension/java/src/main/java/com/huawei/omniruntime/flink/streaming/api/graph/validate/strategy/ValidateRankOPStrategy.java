@@ -136,6 +136,18 @@ public class ValidateRankOPStrategy extends AbstractValidateOperatorStrategy {
             if (!validateRetractableTopNFunction(operatorInfoMap, inputTypeList, partitionKeys)) {
                 return false;
             }
+            // RetractableTopNFunction and UpdatableTopNFunction emit output through
+            // AbstractTopNFunction::createOutputBatch, which has no DECIMAL64/DECIMAL128
+            // copy branch, and RetractableTopNFunction's rowsEqual has no DECIMAL64
+            // equaliser branch. Both therefore throw at runtime ("Unsupported column type"
+            // / "unsupported equaliser column type") even though the shared data-type
+            // whitelist (SUPPORT_DATA_TYPE) accepts DECIMAL. Reject DECIMAL input/output
+            // here so such plans fall back to vanilla Flink instead of passing validation
+            // and crashing natively. Scoped to these two functions on purpose: the other
+            // rank functions keep their current behaviour.
+            if (!validateNoDecimalTypes(operatorInfoMap)) {
+                return false;
+            }
             // UpdatableTopNFunction also projects the primary-key (unique-key) columns at
             // runtime; validate them so unsupported types fall back to Flink instead of
             // crashing in the native key selector.
@@ -205,6 +217,34 @@ public class ValidateRankOPStrategy extends AbstractValidateOperatorStrategy {
             if (!SUPPORT_RANK_KEY_TYPES.contains(sortType)) {
                 LOG.info("failed inside retractable sort key type check {} ", sortType);
                 return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Rejects DECIMAL columns for RetractableTopNFunction / UpdatableTopNFunction. The native
+     * output builder (AbstractTopNFunction::createOutputBatch) has no DECIMAL64/DECIMAL128
+     * branch and RetractableTopNFunction's rowsEqual has no DECIMAL64 branch, so a plan that
+     * passes validation would crash once a DECIMAL column is emitted or compared. Returning
+     * false hands the operator back to vanilla Flink.
+     */
+    private boolean validateNoDecimalTypes(Map<String, Object> operatorInfoMap) {
+        List<List<String>> dataTypesList =
+                new ArrayList<>(getDataTypes(operatorInfoMap, "inputTypes", "outputTypes"));
+        for (List<String> dataTypes : dataTypesList) {
+            if (dataTypes == null) {
+                continue;
+            }
+            for (String originalType : dataTypes) {
+                String type = stripNotNull(originalType);
+                if (type == null) {
+                    continue;
+                }
+                if (type.matches("^DECIMAL64(\\([^)]*\\))?$") || type.matches("^DECIMAL128(\\([^)]*\\))?$")) {
+                    LOG.info("Rank native output/equaliser does not support DECIMAL type: '{}'", originalType);
+                    return false;
+                }
             }
         }
         return true;

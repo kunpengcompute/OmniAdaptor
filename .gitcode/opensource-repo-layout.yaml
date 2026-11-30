@@ -1,0 +1,196 @@
+project: openeuler/OmniAdaptor
+version: "1.0"
+
+files:
+  - path: "./omnioperator/omniop-spark-extension/spark-extension-core/src/main/java/com/huawei/boostkit/spark/compress/AircompressorCodec.java"
+    type: upstream
+  - path: "./omnioperator/omniop-spark-extension/spark-extension-core/src/main/java/com/huawei/boostkit/spark/compress/CompressionCodec.java"
+    type: upstream
+  - path: "./omnioperator/omniop-spark-extension/spark-extension-core/src/main/java/com/huawei/boostkit/spark/compress/CompressionUtil.java"
+    type: upstream
+  - path: "./omnioperator/omniop-spark-extension/spark-extension-core/src/main/java/com/huawei/boostkit/spark/compress/DecompressionStream.java"
+    type: upstream
+  - path: "./omnioperator/omniop-spark-extension/spark-extension-core/src/main/java/com/huawei/boostkit/spark/compress/Lz4Codec.java"
+    type: upstream
+  - path: "./omnioperator/omniop-spark-extension/spark-extension-core/src/main/java/com/huawei/boostkit/spark/compress/SnappyCodec.java"
+    type: upstream
+  - path: "./omnioperator/omniop-spark-extension/spark-extension-core/src/main/java/com/huawei/boostkit/spark/compress/ZlibCodec.java"
+    type: upstream
+  - path: "./omnioperator/omniop-spark-extension/spark-extension-core/src/main/java/com/huawei/boostkit/spark/jni/NativeLoader.java"
+    type: upstream
+  - path: "./omnioperator/omniop-spark-extension/spark-extension-core/src/main/java/com/huawei/boostkit/spark/jni/OrcColumnarBatchScanReader.java"
+    type: upstream
+  - path: "./omnioperator/omniop-spark-extension/spark-extension-core/src/main/java/com/huawei/boostkit/spark/jni/OrcColumnarBatchWriter.java"
+    type: upstream
+  - path: "./omnioperator/omniop-spark-extension/spark-extension-core/src/main/java/com/huawei/boostkit/spark/jni/ParquetColumnarBatchScanReader.java"
+    type: upstream
+  - path: "./omnioperator/omniop-spark-extension/spark-extension-core/src/main/java/com/huawei/boostkit/spark/jni/SparkJniWrapper.java"
+    type: upstream
+  - path: "./omnioperator/omniop-spark-extension/spark-extension-core/src/main/java/com/huawei/boostkit/spark/serialize/ShuffleDataSerializer.java"
+    type: upstream
+  - path: "./omnioperator/omniop-spark-extension/spark-extension-core/src/main/java/com/huawei/boostkit/spark/timestamp/JulianGregorianRebase.java"
+    type: upstream
+  - path: "./omnioperator/omniop-spark-extension/spark-extension-core/src/main/java/com/huawei/boostkit/spark/timestamp/TimestampUtil.java"
+    type: upstream
+  - path: "./omnioperator/omniop-spark-extension/spark-extension-core/src/main/java/com/huawei/boostkit/spark/vectorized/PartitionInfo.java"
+    type: upstream
+  - path: "./omnioperator/omniop-spark-extension/spark-extension-core/src/main/java/com/huawei/boostkit/spark/vectorized/SplitResult.java"
+    type: upstream
+  - path: "./omnioperator/omniop-spark-extension/spark-extension-core/src/main/java/org/apache/spark/sql/execution/datasources/orc/OmniOrcColumnarBatchReader.java"
+    type: upstream
+  - path: "./omnioperator/omniop-spark-extension/spark-extension-core/src/main/java/org/apache/spark/sql/execution/datasources/parquet/OmniParquetColumnarBatchReader.java"
+    type: upstream
+  - path: "./omnioperator/omniop-spark-extension/spark-extension-core/src/main/java/org/apache/spark/sql/execution/vectorized/OmniColumnVector.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/com/huawei/omniruntime/flink/core/memory/MemoryUtils.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/com/huawei/omniruntime/flink/runtime/api/graph/json/operatorchain/OperatorChainDescriptorHelper.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/com/huawei/omniruntime/flink/runtime/execution/OmniRuntimeEnvironment.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/com/huawei/omniruntime/flink/runtime/io/network/partition/OmniResultPartition.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/com/huawei/omniruntime/flink/runtime/io/network/partition/ReadyChannelQueue.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/com/huawei/omniruntime/flink/runtime/taskexecutor/OmniTaskExecutor.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/com/huawei/omniruntime/flink/runtime/taskmanager/OmniTask.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/com/huawei/omniruntime/flink/runtime/tasks/OmniOneInputStreamTaskV2.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/com/huawei/omniruntime/flink/runtime/tasks/OmniSourceOperatorStreamTaskV2.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/com/huawei/omniruntime/flink/runtime/tasks/OmniSourceStreamTaskV2.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/com/huawei/omniruntime/flink/runtime/tasks/OmniTwoInputStreamTaskV2.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/com/huawei/omniruntime/flink/streaming/runtime/io/OmniStreamTaskNetworkInput.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/com/huawei/omniruntime/flink/streaming/runtime/io/OmniStreamTaskNetworkInputFactory.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/com/huawei/omniruntime/flink/streaming/runtime/io/OmniStreamTaskSourceInput.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/com/huawei/omniruntime/flink/streaming/runtime/io/OmniStreamTwoInputProcessorFactory.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/client/cli/CliFrontendParser.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/client/program/PackagedProgram.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/core/execution/SavepointFormatType.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/core/fs/FSDataOutputStreamWrapper.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/core/fs/local/LocalDataOutputStream.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/core/memory/MemoryUtils.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/metrics/SimpleCounter.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/runtime/blob/AbstractBlobCache.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/runtime/checkpoint/metadata/MetadataV4Serializer.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/runtime/executiongraph/ExecutionAttemptID.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/runtime/io/network/api/serialization/EventSerializer.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/runtime/io/network/netty/NettyMessage.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/runtime/io/network/netty/NettyPartitionRequestClient.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/runtime/io/network/netty/NettyProtocol.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/runtime/io/network/netty/OmniBufferResponseDecoder.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/runtime/io/network/netty/OmniNettyMessageClientDecoderDelegate.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/runtime/io/network/netty/PartitionRequestServerHandler.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/runtime/io/network/partition/BufferWritingResultPartition.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/runtime/io/network/partition/consumer/RemoteRecoveredInputChannel.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/runtime/io/network/partition/consumer/SingleInputGate.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/runtime/state/filesystem/FsCheckpointStreamFactory.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/runtime/taskexecutor/TaskExecutor.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/runtime/taskexecutor/TaskManagerRunner.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/runtime/taskmanager/Task.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/streaming/api/graph/StreamConfig.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/streaming/api/graph/StreamGraph.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/streaming/api/graph/StreamGraphGenerator.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/streaming/api/graph/StreamNode.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/streaming/api/graph/StreamingJobGraphGenerator.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/streaming/runtime/tasks/OmniOperatorChain.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/streaming/runtime/tasks/OneInputStreamTask.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/streaming/runtime/tasks/OperatorChain.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/streaming/runtime/tasks/StreamTask.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/table/gateway/api/utils/SqlGatewayException.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/table/gateway/rest/serde/LogicalTypeJsonDeserializer.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/table/gateway/rest/serde/LogicalTypeJsonSerializer.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/table/planner/loader/PlannerModule.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/table/runtime/keyselector/BinaryRowDataKeySelector.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/table/runtime/typeutils/BinaryRowDataSerializer.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/java/src/main/java/org/apache/flink/util/jackson/JacksonMapperFactory.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/omni-table-planner/src/main/java/org/apache/flink/table/planner/plan/nodes/exec/common/CommonExecCalc.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/omni-table-planner/src/main/java/org/apache/flink/table/planner/plan/nodes/exec/common/CommonExecCorrelate.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/omni-table-planner/src/main/java/org/apache/flink/table/planner/plan/nodes/exec/common/CommonExecLookupJoin.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/omni-table-planner/src/main/java/org/apache/flink/table/planner/plan/nodes/exec/common/CommonExecSink.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/omni-table-planner/src/main/java/org/apache/flink/table/planner/plan/nodes/exec/common/CommonExecTableSourceScan.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/omni-table-planner/src/main/java/org/apache/flink/table/planner/plan/nodes/exec/stream/StreamExecDeduplicate.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/omni-table-planner/src/main/java/org/apache/flink/table/planner/plan/nodes/exec/stream/StreamExecGlobalGroupAggregate.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/omni-table-planner/src/main/java/org/apache/flink/table/planner/plan/nodes/exec/stream/StreamExecGlobalWindowAggregate.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/omni-table-planner/src/main/java/org/apache/flink/table/planner/plan/nodes/exec/stream/StreamExecGroupAggregate.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/omni-table-planner/src/main/java/org/apache/flink/table/planner/plan/nodes/exec/stream/StreamExecGroupWindowAggregate.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/omni-table-planner/src/main/java/org/apache/flink/table/planner/plan/nodes/exec/stream/StreamExecIncrementalGroupAggregate.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/omni-table-planner/src/main/java/org/apache/flink/table/planner/plan/nodes/exec/stream/StreamExecJoin.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/omni-table-planner/src/main/java/org/apache/flink/table/planner/plan/nodes/exec/stream/StreamExecLocalGroupAggregate.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/omni-table-planner/src/main/java/org/apache/flink/table/planner/plan/nodes/exec/stream/StreamExecLocalWindowAggregate.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/omni-table-planner/src/main/java/org/apache/flink/table/planner/plan/nodes/exec/stream/StreamExecRank.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/omni-table-planner/src/main/java/org/apache/flink/table/planner/plan/nodes/exec/stream/StreamExecSink.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/omni-table-planner/src/main/java/org/apache/flink/table/planner/plan/nodes/exec/stream/StreamExecWatermarkAssigner.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/omni-table-planner/src/main/java/org/apache/flink/table/planner/plan/nodes/exec/stream/StreamExecWindowAggregate.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/omni-table-planner/src/main/java/org/apache/flink/table/planner/plan/nodes/exec/stream/StreamExecWindowJoin.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/omni-table-planner/src/main/java/org/apache/flink/table/planner/plan/utils/KeySelectorUtil.java"
+    type: upstream
+  - path: "./omnistream/omniop-flink-extension/omni-table-planner/src/main/java/org/apache/flink/table/runtime/keyselector/BinaryRowDataKeySelector.java"
+    type: upstream

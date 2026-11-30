@@ -1378,10 +1378,12 @@ public class RexNodeUtil {
         SqlTypeName currentTypeName = rexCall.getType().getSqlTypeName();
         RelDataType childType = operands.get(0).getType();
         SqlTypeName childTypeName = childType.getSqlTypeName();
+        boolean isTimeWithoutFraction = childTypeName == SqlTypeName.TIME && childType.getPrecision() == 0;
+        boolean isSupportedTimestamp =
+                childTypeName == SqlTypeName.TIMESTAMP && hasSupportedTimestampPrecision(operands.get(0));
         if (currentTypeName == SqlTypeName.VARCHAR
                 && (childTypeName == SqlTypeName.DECIMAL || childTypeName == SqlTypeName.DATE
-                    || childTypeName == SqlTypeName.TIME && childType.getPrecision() == 0
-                    || childTypeName == SqlTypeName.TIMESTAMP && hasSupportedTimestampPrecision(operands.get(0)))) {
+                    || isTimeWithoutFraction || isSupportedTimestamp)) {
             setDataType(rexCall, jsonMap, "returnType");
             List<Map<String, Object>> arguments = new ArrayList<>();
             arguments.add(childMap);

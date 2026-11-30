@@ -194,6 +194,7 @@ public final class OmniGraphOverride {
             SUPPORT_OP_NAME.addAll(Arrays.asList(
                     "Calc",
                     "LookupJoin",
+                    "TemporalJoin",
                     "WatermarkAssigner",
                     "StreamRecordTimestampInserter",
                     "ConstraintEnforcer",
@@ -212,6 +213,7 @@ public final class OmniGraphOverride {
                     "LookupJoin",
                     "WindowAggregate",
                     "WindowJoin",
+                    "TemporalJoin",
                     "GroupWindowAggregate",
                     "Deduplicate",
                     "Expand",
@@ -231,7 +233,7 @@ public final class OmniGraphOverride {
         }
         SUPPORT_KAFKA_SCHEMA_TYPE.add("JsonRowDataDeserializationSchema");
         OP_NAME_OF_SQL.addAll(Arrays.asList("Calc", "GroupAggregate", "LocalGroupAggregate", "GlobalGroupAggregate",
-                "IncrementalGroupAggregate", "Join", "LookupJoin", "WindowAggregate", "WindowJoin", "GroupWindowAggregate",
+                "IncrementalGroupAggregate", "Join", "LookupJoin", "WindowAggregate", "WindowJoin", "TemporalJoin", "GroupWindowAggregate",
                 "Deduplicate", "Expand", "GlobalWindowAggregate", "LocalWindowAggregate", "WatermarkAssigner", "Rank",
                 "Limit", "WindowRank", "WindowTableFunction", "StreamRecordTimestampInserter", "ConstraintEnforcer",
                 "ChangelogNormalize", "DropUpdateBefore", "SinkMaterializer"));

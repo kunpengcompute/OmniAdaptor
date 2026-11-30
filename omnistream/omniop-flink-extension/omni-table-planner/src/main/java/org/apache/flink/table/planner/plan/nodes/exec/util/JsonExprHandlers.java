@@ -14,6 +14,7 @@ package org.apache.flink.table.planner.plan.nodes.exec.util;
 import org.apache.calcite.rex.RexCall;
 import org.apache.calcite.rex.RexLiteral;
 import org.apache.calcite.rex.RexNode;
+import org.apache.calcite.sql.SqlJsonEmptyOrError;
 import org.apache.calcite.sql.type.SqlTypeName;
 import org.apache.flink.table.planner.plan.nodes.exec.util.RexNodeUtil.SpecialExprType;
 import org.slf4j.Logger;
@@ -24,6 +25,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * JSON-related special-expression handlers extracted from {@link RexNodeUtil}.
@@ -35,6 +37,11 @@ import java.util.Map;
  */
 final class JsonExprHandlers {
     private static final Logger LOG = LoggerFactory.getLogger(JsonExprHandlers.class);
+    // The vector evaluator handles definite paths. Flink handles the full Jayway syntax.
+    private static final Pattern VECTOR_JSON_PATH = Pattern.compile(
+            "\\s*(?:(?:strict|lax)\\s+)?\\$"
+                    + "(?:\\.[\\p{L}\\p{N}_-]+|\\.?\\[(?:[0-9]{1,9}|'[^'\\\\]*'|\"[^\"\\\\]*\")\\])*\\s*",
+            Pattern.CASE_INSENSITIVE);
 
     private JsonExprHandlers() {
     }
@@ -73,34 +80,34 @@ final class JsonExprHandlers {
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.JSON_STRING, RexNodeUtil::handleSimpleFunction);
     }
 
+    private static boolean supportsVectorJson(RexCall rexCall, RexNode path) {
+        if (rexCall.getType().getSqlTypeName() != SqlTypeName.VARCHAR || !(path instanceof RexLiteral)) {
+            return false;
+        }
+        String literal = ((RexLiteral) path).getValueAs(String.class);
+        return literal == null || VECTOR_JSON_PATH.matcher(literal).matches();
+    }
+
     static Map<String, Object> handleJsonValue(RexCall rexCall, List<RexNode> operands,
             Map<String, Object> jsonMap, SpecialExprType specialType) {
+        if (!supportsVectorJson(rexCall, operands.get(1))) {
+            jsonMap.put("exprType", "INVALID");
+            return jsonMap;
+        }
         jsonMap.put("exprType", "FUNCTION");
         RexNodeUtil.setDataType(rexCall, jsonMap, "returnType");
         jsonMap.put("function_name", "json_value");
 
         List<Map<String, Object>> jsonArgs = new ArrayList<>();
-        // json_value is registered as (VARCHAR, CHAR). CHAR columns must be rewritten to
-        // VARCHAR; the path literal stays CHAR so the signature still matches.
+        // Keep existing document normalization and the path's declared string type.
         Map<String, Object> jsonInputArg = RexNodeUtil.buildJsonMap(operands.get(0));
         RexNodeUtil.normalizeCharToVarchar(jsonInputArg);
         jsonArgs.add(jsonInputArg);
         jsonArgs.add(RexNodeUtil.buildJsonMap(operands.get(1))); // path expression
 
-        // Parse ON EMPTY behavior (operands 2-4)
-        if (operands.size() > 2) {
-            Map<String, Object> emptyBehavior = parseBehaviorOperands(operands, 2, "emptyBehavior");
-            if (emptyBehavior != null) {
-                jsonMap.put("emptyBehavior", emptyBehavior);
-            }
-        }
-
-        // Parse ON ERROR behavior (operands 5-7)
-        if (operands.size() > 5) {
-            Map<String, Object> errorBehavior = parseBehaviorOperands(operands, 5, "errorBehavior");
-            if (errorBehavior != null) {
-                jsonMap.put("errorBehavior", errorBehavior);
-            }
+        if (!addJsonValueBehaviors(operands, jsonMap)) {
+            jsonMap.put("exprType", "INVALID");
+            return jsonMap;
         }
 
         jsonMap.put("arguments", jsonArgs);
@@ -115,13 +122,17 @@ final class JsonExprHandlers {
             jsonMap.put("exprType", "INVALID");
             return jsonMap;
         }
+        if (!supportsVectorJson(rexCall, operands.get(1))) {
+            jsonMap.put("exprType", "INVALID");
+            return jsonMap;
+        }
 
         jsonMap.put("exprType", "FUNCTION");
         RexNodeUtil.setDataType(rexCall, jsonMap, "returnType");
         jsonMap.put("function_name", "json_query");
 
         List<Map<String, Object>> queryArgs = new ArrayList<>();
-        // json_query is registered as (VARCHAR, CHAR). Same document rewrite as json_value.
+        // Keep existing document normalization and the path's declared string type.
         Map<String, Object> queryInputArg = RexNodeUtil.buildJsonMap(operands.get(0));
         RexNodeUtil.normalizeCharToVarchar(queryInputArg);
         queryArgs.add(queryInputArg);
@@ -357,42 +368,34 @@ final class JsonExprHandlers {
      * @param behaviorKey The key name for JSON output
      * @return Map containing behavior type and optional default value
      */
-    private static Map<String, Object> parseBehaviorOperands(List<RexNode> operands, int startIndex, String behaviorKey) {
-        if (operands.size() <= startIndex) {
-            return null;
-        }
-
-        Map<String, Object> behaviorMap = new LinkedHashMap<>();
-
-        try {
-            RexNode behaviorNode = operands.get(startIndex);
-
-            // Check if it's a literal (NULL, ERROR, or DEFAULT flag)
-            if (behaviorNode instanceof RexLiteral) {
-                RexLiteral behaviorLiteral = (RexLiteral) behaviorNode;
-                String behaviorName = behaviorLiteral.getValue().toString();
-
-                // Map behavior names
-                if ("NULL".equalsIgnoreCase(behaviorName)) {
-                    behaviorMap.put("type", "NULL");
-                } else if ("ERROR".equalsIgnoreCase(behaviorName)) {
-                    behaviorMap.put("type", "ERROR");
-                } else if ("DEFAULT".equalsIgnoreCase(behaviorName)) {
-                    behaviorMap.put("type", "DEFAULT");
-
-                    // For DEFAULT, get the next operand as the default value
-                    if (operands.size() > startIndex + 1) {
-                        Map<String, Object> defaultValue = RexNodeUtil.buildJsonMap(operands.get(startIndex + 1));
-                        behaviorMap.put("defaultValue", defaultValue);
-                    }
+    private static boolean addJsonValueBehaviors(List<RexNode> operands, Map<String, Object> jsonMap) {
+        int index = 2;
+        while (index < operands.size()) {
+            String name = RexNodeUtil.getSymbolLiteralName(operands.get(index++));
+            Map<String, Object> behavior = new LinkedHashMap<>();
+            if ("DEFAULT".equals(name)) {
+                if (index >= operands.size()) {
+                    return false;
                 }
+                RexNode defaultOperand = operands.get(index++);
+                if (!(defaultOperand instanceof RexLiteral)) {
+                    return false;
+                }
+                behavior.put("defaultValue", RexNodeUtil.buildJsonMap(defaultOperand));
+            } else if (!"NULL".equals(name) && !"ERROR".equals(name)) {
+                return false;
             }
-
-            return behaviorMap;
-        } catch (Exception e) {
-            LOG.warn("Failed to parse behavior operands for {}: {}", behaviorKey, e.getMessage());
-            return null;
+            if (index >= operands.size() || !(operands.get(index) instanceof RexLiteral)) {
+                return false;
+            }
+            Object mode = ((RexLiteral) operands.get(index++)).getValue();
+            if (!(mode instanceof SqlJsonEmptyOrError)) {
+                return false;
+            }
+            behavior.put("type", name);
+            jsonMap.put(mode == SqlJsonEmptyOrError.EMPTY ? "emptyBehavior" : "errorBehavior", behavior);
         }
+        return true;
     }
 
     private static Map<String, Object> parseJsonQueryWrapperOperand(RexNode wrapperNode) {

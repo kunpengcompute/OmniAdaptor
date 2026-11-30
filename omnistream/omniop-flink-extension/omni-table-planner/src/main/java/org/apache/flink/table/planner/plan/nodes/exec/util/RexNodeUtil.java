@@ -644,6 +644,15 @@ public class RexNodeUtil {
         if (rexNode instanceof RexCall) {
             RexCall rexCall = (RexCall) rexNode;
             List<RexNode> operands = rexCall.getOperands();
+            // Flink materializes a time attribute with REINTERPRET when a Calc
+            // also creates proctime. Equal timestamp type/precision preserves
+            // the internal representation; arbitrary bit reinterpretation does not.
+            if (rexCall.getKind() == SqlKind.REINTERPRET && operands.size() == 1
+                    && isTimestampType(rexCall) && hasSupportedTimestampPrecision(rexCall)
+                    && rexCall.getType().getSqlTypeName() == operands.get(0).getType().getSqlTypeName()
+                    && rexCall.getType().getPrecision() == operands.get(0).getType().getPrecision()) {
+                return buildJsonMap(operands.get(0));
+            }
             // AS(...) is a transparent rename (Table API select() emits AS($i, 'name') for
             // plain column references): evaluate the aliased operand directly and drop the
             // alias literal. Without this the whole Calc is flagged INVALID and vetoes the

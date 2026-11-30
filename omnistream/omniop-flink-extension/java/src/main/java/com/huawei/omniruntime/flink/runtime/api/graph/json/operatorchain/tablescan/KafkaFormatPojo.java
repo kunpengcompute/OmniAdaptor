@@ -31,6 +31,7 @@ public class KafkaFormatPojo {
     private String watermarkStrategy;
 
     private long outOfOrdernessMillis;
+    private boolean watermarkInclusive;
 
     private long rowtimeFieldIndex = -1;
 
@@ -98,6 +99,14 @@ public class KafkaFormatPojo {
 
     public long getOutOfOrdernessMillis() {
         return outOfOrdernessMillis;
+    }
+
+    public boolean isWatermarkInclusive() {
+        return watermarkInclusive;
+    }
+
+    public void setWatermarkInclusive(boolean watermarkInclusive) {
+        this.watermarkInclusive = watermarkInclusive;
     }
 
     public void setOutOfOrdernessMillis(long outOfOrdernessMillis) {

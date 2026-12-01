@@ -379,7 +379,10 @@ class ValidateIntervalJoinOPStrategyTest {
         Map<String, Object> or = baseDescription();
         setJoinFunctionCondition(
                 or,
-                logical("OR", comparison("LESS_THAN", 1, 2, 5), comparison("EQUAL", 1, 2, 9)));
+                logical(
+                        "OR",
+                        comparison("LESS_THAN", 1, 2, 5),
+                        comparison("EQUAL", 1, field(1, 2), literal(1, 9))));
         assertTrue(STRATEGY.executeValidateOperator(or));
 
         Map<String, Object> not = baseDescription();

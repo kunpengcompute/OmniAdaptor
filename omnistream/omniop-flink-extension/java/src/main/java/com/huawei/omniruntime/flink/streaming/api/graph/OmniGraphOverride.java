@@ -145,6 +145,7 @@ public final class OmniGraphOverride {
             Arrays.asList("ForwardPartitioner", "KeyGroupStreamPartitioner", "RescalePartitioner", "RebalancePartitioner",
                     "GlobalPartitioner"));
     private static final Set<String> WINDOW_OP_NAMES = new HashSet<>(Arrays.asList(
+            "WindowDeduplicate",
             "WindowAggregate",
             "WindowJoin",
             "GroupWindowAggregate",
@@ -215,7 +216,7 @@ public final class OmniGraphOverride {
                     "WindowJoin",
                     "TemporalJoin",
                     "GroupWindowAggregate",
-                    "Deduplicate",
+                    "Deduplicate", "WindowDeduplicate",
                     "Expand",
                     "GlobalWindowAggregate",
                     "LocalWindowAggregate",
@@ -235,7 +236,7 @@ public final class OmniGraphOverride {
         SUPPORT_KAFKA_SCHEMA_TYPE.add("JsonRowDataDeserializationSchema");
         OP_NAME_OF_SQL.addAll(Arrays.asList("Calc", "GroupAggregate", "LocalGroupAggregate", "GlobalGroupAggregate",
                 "IncrementalGroupAggregate", "Join", "LookupJoin", "WindowAggregate", "WindowJoin", "TemporalJoin", "GroupWindowAggregate",
-                "Deduplicate", "Expand", "GlobalWindowAggregate", "LocalWindowAggregate", "WatermarkAssigner", "Rank",
+                "Deduplicate", "WindowDeduplicate", "Expand", "GlobalWindowAggregate", "LocalWindowAggregate", "WatermarkAssigner", "Rank",
                 "Limit", "WindowRank", "WindowTableFunction", "StreamRecordTimestampInserter", "ConstraintEnforcer",
                 "ChangelogNormalize", "DropUpdateBefore", "SinkMaterializer", "TemporalSort"));
         // Snapshot the baseline whitelist determined by performanceMode, so that setStateBackend()/setNext()
@@ -755,7 +756,8 @@ public final class OmniGraphOverride {
                             vertexID, result);
                     return true;
                 }
-                if (supportTaskFallback && (!"ForwardPartitioner".equals(partitionName))) {
+                if (supportTaskFallback && !"ForwardPartitioner".equals(partitionName)
+                        && !isWindowDeduplicateInput(edge, streamGraph, partitionName)) {
                     supportTaskFallback = false;
                 }
             } else {
@@ -763,6 +765,19 @@ public final class OmniGraphOverride {
             }
         }
         return false;
+    }
+
+    private static boolean isWindowDeduplicateInput(StreamEdge edge, StreamGraph streamGraph, String partitionName) {
+        if (!"KeyGroupStreamPartitioner".equals(partitionName) && !"GlobalPartitioner".equals(partitionName)) {
+            return false;
+        }
+        StreamNode target = streamGraph.getStreamNode(edge.getTargetId());
+        if (target == null || !"WindowDeduplicate".equals(extractOperatorName(target.getOperatorName()))) {
+            return false;
+        }
+        Map<String, Object> description = toJsonMap(target.getOperatorDescription());
+        // Java partitions RowData; the native processor reconstructs its business key from each row.
+        return description != null && "WINDOW_DEDUPLICATE".equals(description.get("nativeOperatorKind"));
     }
 
     public static void generateTypeInfo(Map<Integer, StreamingJobGraphGenerator.OperatorChainInfo> chainInfos) {

@@ -567,4 +567,38 @@ class ValidateIntervalJoinOPStrategyTest {
         m.put("nonEquiCondition", comparison("LESS_THAN", 1, 2, 5));
         assertFalse(STRATEGY.executeValidateOperator(m));
     }
+
+    @Test
+    @DisplayName("missing leftInputTypes falls back without throwing")
+    void missingLeftInputTypesFallsBack() {
+        Map<String, Object> m = baseDescription();
+        m.remove("leftInputTypes");
+        assertFalse(STRATEGY.executeValidateOperator(m));
+    }
+
+    @Test
+    @DisplayName("missing rightInputTypes falls back without throwing")
+    void missingRightInputTypesFallsBack() {
+        Map<String, Object> m = baseDescription();
+        m.remove("rightInputTypes");
+        assertFalse(STRATEGY.executeValidateOperator(m));
+    }
+
+    @Test
+    @DisplayName("missing outputTypes falls back without throwing")
+    void missingOutputTypesFallsBack() {
+        Map<String, Object> m = baseDescription();
+        m.remove("outputTypes");
+        assertFalse(STRATEGY.executeValidateOperator(m));
+    }
+
+    @Test
+    @DisplayName("null type element falls back without throwing")
+    void nullTypeElementFallsBack() {
+        Map<String, Object> m = baseDescription();
+        @SuppressWarnings("unchecked")
+        List<String> outputs = (List<String>) m.get("outputTypes");
+        outputs.add(null);
+        assertFalse(STRATEGY.executeValidateOperator(m));
+    }
 }

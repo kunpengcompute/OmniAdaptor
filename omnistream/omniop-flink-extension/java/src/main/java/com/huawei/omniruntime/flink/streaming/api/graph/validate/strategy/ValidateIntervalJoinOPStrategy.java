@@ -82,6 +82,11 @@ public class ValidateIntervalJoinOPStrategy extends AbstractValidateOperatorStra
             LOG.warn("IntervalJoin equi join keys are empty or mismatched");
             return false;
         }
+        if (leftInputTypes == null || rightInputTypes == null
+                || leftInputTypes.isEmpty() || rightInputTypes.isEmpty()) {
+            LOG.warn("IntervalJoin input types are missing or empty");
+            return false;
+        }
         if (leftTimeIndex == null || rightTimeIndex == null
                 || leftLowerBound == null || leftUpperBound == null) {
             LOG.warn("IntervalJoin time index or window bounds are missing");
@@ -198,16 +203,16 @@ public class ValidateIntervalJoinOPStrategy extends AbstractValidateOperatorStra
      */
     private boolean validateIntervalJoinDataTypes(
             List<List<String>> dataTypesList, int leftTimeIndex, int rightTimeIndex) {
+        if (dataTypesList == null || dataTypesList.contains(null)) {
+            LOG.warn("IntervalJoin input/output types are missing");
+            return false;
+        }
         int leftFieldCount = dataTypesList.get(0).size();
         for (int listIndex = 0; listIndex < dataTypesList.size(); listIndex++) {
             List<String> dataTypes = dataTypesList.get(listIndex);
             for (int column = 0; column < dataTypes.size(); column++) {
-                boolean isTimeColumn =
-                        (listIndex == 0 && column == leftTimeIndex)
-                                || (listIndex == 1 && column == rightTimeIndex)
-                                || (listIndex == 2
-                                        && (column == leftTimeIndex
-                                                || column == leftFieldCount + rightTimeIndex));
+                boolean isTimeColumn = isTimeColumnPosition(
+                        listIndex, column, leftTimeIndex, rightTimeIndex, leftFieldCount);
                 if (!isIntervalJoinDataTypeSupported(dataTypes.get(column), isTimeColumn)) {
                     return false;
                 }
@@ -216,7 +221,25 @@ public class ValidateIntervalJoinOPStrategy extends AbstractValidateOperatorStra
         return true;
     }
 
+    private boolean isTimeColumnPosition(
+            int listIndex, int column, int leftTimeIndex, int rightTimeIndex, int leftFieldCount) {
+        if (listIndex == 0) {
+            return column == leftTimeIndex;
+        }
+        if (listIndex == 1) {
+            return column == rightTimeIndex;
+        }
+        if (listIndex == 2) {
+            return column == leftTimeIndex || column == leftFieldCount + rightTimeIndex;
+        }
+        return false;
+    }
+
     private boolean isIntervalJoinDataTypeSupported(String originalType, boolean isTimeColumn) {
+        if (originalType == null) {
+            LOG.info("IntervalJoin null data type");
+            return false;
+        }
         String type = stripNotNull(originalType);
 
         if (type.matches("^VARCHAR\\([^)]*\\)$")) {

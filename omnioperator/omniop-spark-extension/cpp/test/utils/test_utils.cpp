@@ -1,20 +1,13 @@
-/**
- * Copyright (C) 2020-2022. Huawei Technologies Co., Ltd. All rights reserved.
- * Licensed to the Apache Software Foundation (ASF) under one
- * or more contributor license agreements.  See the NOTICE file
- * distributed with this work for additional information
- * regarding copyright ownership.  The ASF licenses this file
- * to you under the Apache License, Version 2.0 (the
- * "License"); you may not use this file except in compliance
- * with the License.  You may obtain a copy of the License at
- *
- *     http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * OmniAdaptor is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan
+ * PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *         http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY
+ * KIND, EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  */
 
 #include "test_utils.h"
@@ -54,7 +47,7 @@ BaseVector *CreateDictionaryVector(DataType &dataType, int32_t rowCount, int32_t
 
 /**
  * create a VectorBatch with 1 col 1 row varchar value and it's partition id
- * 
+ *
  * @param {int} pid partition id for this row
  * @param {string} inputString varchar row value
  * @return {VectorBatch} a VectorBatch
@@ -76,7 +69,7 @@ VectorBatch* CreateVectorBatch_1row_varchar_withPid(int pid, std::string inputSt
 
 /**
  * create a VectorBatch with 4col OMNI_INT OMNI_LONG OMNI_DOUBLE OMNI_VARCHAR and it's partition id
- * 
+ *
  * @param {int} parNum partition number
  * @param {int} rowNum row number
  * @return {VectorBatch} a VectorBatch
@@ -128,7 +121,7 @@ VectorBatch* CreateVectorBatch_1FixCol_withPid(int parNum, int rowNum, DataTypeP
     VectorBatch* in = CreateVectorBatch(inputTypes, numRows, col0, col1);
     delete[] col0;
     delete[] col1;
-    return in; 
+    return in;
 }
 
 VectorBatch* CreateVectorBatch_2column_1row_withPid(int pid, std::string strVar, int intVar) {
@@ -245,7 +238,7 @@ VectorBatch* CreateVectorBatch_5fixedCols_withPid(int parNum, int rowNum) {
     delete[] col3;
     delete[] col4;
     delete[] col5;
-    return in; 
+    return in;
 }
 
 VectorBatch* CreateVectorBatch_2dictionaryCols_withPid(int partitionNum) {
@@ -278,14 +271,14 @@ VectorBatch* CreateVectorBatch_2dictionaryCols_withPid(int partitionNum) {
 VectorBatch* CreateVectorBatch_1decimal128Col_withPid(int partitionNum, int rowNum) {
     const int32_t numRows = rowNum;
     DataTypes inputTypes(std::vector<DataTypePtr>({ IntType(), Decimal128Type(38, 2) }));
-    
+
     auto *col0 = new int32_t[numRows];
     auto *col1 = new Decimal128[numRows];
     for (int32_t i = 0; i < numRows; i++) {
         col0[i] = (i + 1) % partitionNum;
         col1[i] = Decimal128(0, 1);
     }
-    
+
     VectorBatch* in = CreateVectorBatch(inputTypes, numRows, col0, col1);
     delete[] col0;
     delete[] col1;
@@ -295,14 +288,14 @@ VectorBatch* CreateVectorBatch_1decimal128Col_withPid(int partitionNum, int rowN
 VectorBatch* CreateVectorBatch_1decimal64Col_withPid(int partitionNum, int rowNum) {
     const int32_t numRows = rowNum;
     DataTypes inputTypes(std::vector<DataTypePtr>({ IntType(), Decimal64Type(7, 2) }));
-    
+
     auto *col0 = new int32_t[numRows];
     auto *col1 = new int64_t[numRows];
     for (int32_t i = 0; i < numRows; i++) {
         col0[i] = (i + 1) % partitionNum;
         col1[i] = 1;
     }
-    
+
     VectorBatch* in = CreateVectorBatch(inputTypes, numRows, col0, col1);
     delete[] col0;
     delete[] col1;
@@ -312,7 +305,7 @@ VectorBatch* CreateVectorBatch_1decimal64Col_withPid(int partitionNum, int rowNu
 VectorBatch* CreateVectorBatch_2decimalCol_withPid(int partitionNum, int rowNum) {
     const int32_t numRows = rowNum;
     DataTypes inputTypes(std::vector<DataTypePtr>({ IntType(), Decimal64Type(7, 2), Decimal128Type(38, 2) }));
-    
+
     auto *col0 = new int32_t[numRows];
     auto *col1 = new int64_t[numRows];
     auto *col2 = new Decimal128[numRows];
@@ -321,7 +314,7 @@ VectorBatch* CreateVectorBatch_2decimalCol_withPid(int partitionNum, int rowNum)
         col1[i] = 1;
         col2[i] = Decimal128(0, 1);
     }
-    
+
     VectorBatch* in = CreateVectorBatch(inputTypes, numRows, col0, col1, col2);
     delete[] col0;
     delete[] col1;

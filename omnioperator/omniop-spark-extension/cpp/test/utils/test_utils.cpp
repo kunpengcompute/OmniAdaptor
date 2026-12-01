@@ -252,15 +252,15 @@ VectorBatch* CreateVectorBatch_2dictionaryCols_withPid(int partitionNum) {
     }
     int32_t col1[dataSize] = {111, 112, 113, 114, 115, 116};
     int64_t col2[dataSize] = {221, 222, 223, 224, 225, 226};
-    void *datas[2] = {col1, col2};
+    void *columnData[2] = {col1, col2};
     DataTypes sourceTypes(std::vector<DataTypePtr>({ IntType(), LongType() }));
     int32_t ids[] = {0, 1, 2, 3, 4, 5};
 
     VectorBatch *vectorBatch = new VectorBatch(dataSize);
     auto Vec0 = CreateVector<int32_t>(dataSize, col0);
     vectorBatch->Append(Vec0);
-    auto dicVec0 = CreateDictionaryVector(*sourceTypes.GetType(0), dataSize, ids, dataSize, datas[0]);
-    auto dicVec1 = CreateDictionaryVector(*sourceTypes.GetType(1), dataSize, ids, dataSize, datas[1]);
+    auto dicVec0 = CreateDictionaryVector(*sourceTypes.GetType(0), dataSize, ids, dataSize, columnData[0]);
+    auto dicVec1 = CreateDictionaryVector(*sourceTypes.GetType(1), dataSize, ids, dataSize, columnData[1]);
     vectorBatch->Append(dicVec0);
     vectorBatch->Append(dicVec1);
 

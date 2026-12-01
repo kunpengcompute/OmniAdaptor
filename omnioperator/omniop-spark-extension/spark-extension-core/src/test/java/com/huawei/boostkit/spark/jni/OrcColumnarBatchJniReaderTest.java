@@ -67,7 +67,7 @@ public class OrcColumnarBatchJniReaderTest extends TestCase {
     }
 
     private void initDataColIds() {
-        // find requiredS fieldNames
+        // Find the required field names
         String[] requiredfieldNames = requiredSchema.fieldNames();
         // save valid cols and numbers of valid cols
         orcColumnarBatchScanReader.colsToGet = new int[requiredfieldNames.length];

@@ -90,13 +90,13 @@ public class OrcColumnarBatchJniReaderSparkORCPushDownTest extends TestCase {
         subChild2.put("op", 2);
         subChild2.put("child", childList2);
 
-        ArrayList<JSONObject> childs = new ArrayList<JSONObject>();
-        childs.add(subChild1);
-        childs.add(subChild2);
+        ArrayList<JSONObject> children = new ArrayList<JSONObject>();
+        children.add(subChild1);
+        children.add(subChild2);
 
         JSONObject expressionTree = new JSONObject();
         expressionTree.put("op", 1);
-        expressionTree.put("child", childs);
+        expressionTree.put("child", children);
         job.put("expressionTree", expressionTree);
 
         JSONObject leaves = new JSONObject();

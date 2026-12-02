@@ -28,6 +28,7 @@ import org.apache.calcite.util.TimestampString;
 import org.apache.calcite.util.Sarg;
 import org.apache.flink.table.planner.calcite.FlinkTypeFactory;
 import org.apache.flink.table.types.logical.LogicalType;
+import org.apache.flink.table.types.logical.VarCharType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -1399,6 +1400,13 @@ public class RexNodeUtil {
                 arguments.add(buildIntLiteral(childType.getPrecision()));
             }
             jsonMap.put("arguments", arguments);
+            int targetLength = rexCall.getType().getPrecision();
+            if (targetLength > 0 && targetLength < VarCharType.MAX_LENGTH) {
+                Map<String, Object> formatted = new LinkedHashMap<>(jsonMap);
+                formatted.put("width", VarCharType.MAX_LENGTH);
+                jsonMap.put("function_name", "flink_substr");
+                jsonMap.put("arguments", Arrays.asList(formatted, buildIntLiteral(1), buildIntLiteral(targetLength)));
+            }
             return jsonMap;
         }
         boolean decimalSameScale = currentTypeName == SqlTypeName.DECIMAL

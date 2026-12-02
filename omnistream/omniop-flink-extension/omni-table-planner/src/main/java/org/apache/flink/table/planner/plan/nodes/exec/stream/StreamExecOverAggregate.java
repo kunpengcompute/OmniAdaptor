@@ -104,21 +104,26 @@ import static org.apache.flink.util.Preconditions.checkNotNull;
  *
  * <p>OmniStream native patch: when the OVER window matches the native v1 whitelist
  * (processing-time frames - UNBOUNDED PRECEDING, ROWS N PRECEDING or RANGE
- * &lt;interval&gt; PRECEDING -, no constant arguments, no FILTER clause, no DISTINCT,
- * aggregate functions limited to SUM/COUNT over BIGINT plus MAX/MIN on the
- * unbounded frame only (the native MinMaxFunction has no retract, so the
- * bounded frames stay on the Java path for MAX/MIN), partition keys
- * over the native key whitelist), the transformation description is extended
- * with a JSON payload carrying the matching "processFunction" marker
- * ("ProcTimeUnboundedPrecedingFunction" for the unbounded frame,
- * "ProcTimeRowsBoundedPrecedingFunction" plus the "precedingOffset" window
- * size for the ROWS-bounded frame, "ProcTimeRangeBoundedPrecedingFunction"
+ * &lt;interval&gt; PRECEDING -, or event-time frames over a TIMESTAMP(3) order key -
+ * ROWS/RANGE x UNBOUNDED/N PRECEDING -, no constant aggregate arguments, no FILTER
+ * clause, no DISTINCT, aggregate functions limited to SUM/COUNT over BIGINT plus
+ * MAX/MIN on the unbounded frame only (the native MinMaxFunction has no retract, so
+ * the bounded frames stay on the Java path for MAX/MIN), partition keys over the
+ * native key whitelist), the transformation description is extended with a JSON
+ * payload carrying the matching "processFunction" marker
+ * ("ProcTimeUnboundedPrecedingFunction" for the proc-time unbounded frame,
+ * "ProcTimeRowsBoundedPrecedingFunction" plus the "precedingOffset" window size
+ * for the proc-time ROWS-bounded frame, "ProcTimeRangeBoundedPrecedingFunction"
  * plus the "precedingTimeBoundary" window interval in milliseconds for the
- * RANGE-bounded frame) and all the metadata the native operator needs.
- * OmniGraphOverride picks the marker up at job-graph time and routes the vertex to
- * the native operator. Everything outside the whitelist keeps the plain planner
- * description and therefore stays on the Java path (silent fallback,
- * byte-identical to stock Flink).
+ * proc-time RANGE-bounded frame, and the four
+ * "RowTime{Rows,Range}{Unbounded,Bounded}PrecedingFunction" markers for the
+ * event-time frames - the latter carry the "rowTimeIdx" event-time column index,
+ * plus "precedingOffset" (ROWS) or "precedingTimeBoundary" (RANGE) for the bounded
+ * frames) and all the metadata the native operator needs. OmniGraphOverride picks
+ * the marker up at job-graph time and routes the vertex to the native operator.
+ * Everything outside the whitelist keeps the plain planner description and
+ * therefore stays on the Java path (silent fallback, byte-identical to stock
+ * Flink).
  */
 @ExecNodeMetadata(
         name = "stream-exec-over-aggregate",
@@ -158,6 +163,27 @@ public class StreamExecOverAggregate extends ExecNodeBase<RowData>
      */
     private static final String NATIVE_RANGE_BOUNDED_PROCESS_FUNCTION =
             "ProcTimeRangeBoundedPrecedingFunction";
+
+    /**
+     * Native markers for the four event-time (RowTime) variants, matched by
+     * StreamOperatorFactory (C++). All four carry the "rowTimeIdx" event-time
+     * column index; the ROWS-bounded variant additionally carries the
+     * "precedingOffset" window size and the RANGE-bounded variant carries the
+     * "precedingTimeBoundary" frame width in milliseconds (the planner's
+     * precedingOffset value - for a RANGE frame it is -boundaryValue, the
+     * interval's millis, without the ROWS +1).
+     */
+    private static final String NATIVE_ROW_TIME_ROWS_UNBOUNDED_PROCESS_FUNCTION =
+            "RowTimeRowsUnboundedPrecedingFunction";
+
+    private static final String NATIVE_ROW_TIME_RANGE_UNBOUNDED_PROCESS_FUNCTION =
+            "RowTimeRangeUnboundedPrecedingFunction";
+
+    private static final String NATIVE_ROW_TIME_ROWS_BOUNDED_PROCESS_FUNCTION =
+            "RowTimeRowsBoundedPrecedingFunction";
+
+    private static final String NATIVE_ROW_TIME_RANGE_BOUNDED_PROCESS_FUNCTION =
+            "RowTimeRangeBoundedPrecedingFunction";
 
     /**
      * Native v1 aggregate whitelist (mirrors ValidateOverAggOPStrategy).
@@ -277,14 +303,17 @@ public class StreamExecOverAggregate extends ExecNodeBase<RowData>
 
         // The bounded native-eligible frames: ROWS N PRECEDING -> CURRENT ROW
         // (window size in rows) and RANGE <interval> PRECEDING -> CURRENT ROW
-        // (window size in milliseconds; the native operator defers emission
-        // through processing-time timers, exactly like the Java function).
+        // (window size in milliseconds). The proc-time RANGE frame defers
+        // emission through processing-time timers (exactly like the Java
+        // function), the event-time (RowTime) RANGE frame through native
+        // event-time timers.
         final boolean boundedRowsFrame =
                 group.getLowerBound().isPreceding()
                         && !group.getLowerBound().isUnbounded()
                         && group.getUpperBound().isCurrentRow()
                         && group.isRows();
 
+        // The bounded RANGE frame: INTERVAL N PRECEDING -> CURRENT ROW.
         final boolean boundedRangeFrame =
                 group.getLowerBound().isPreceding()
                         && !group.getLowerBound().isUnbounded()
@@ -364,10 +393,11 @@ public class StreamExecOverAggregate extends ExecNodeBase<RowData>
         transform.setStateKeySelector(selector);
         transform.setStateKeyType(selector.getProducedType());
 
-        // OmniStream native path: only the v1 whitelist (proc-time UNBOUNDED
-        // PRECEDING, ROWS N PRECEDING or RANGE <interval> PRECEDING, plain
-        // single-argument SUM/COUNT/MAX/MIN over BIGINT, native key types, no
-        // constants / FILTER / DISTINCT) receives the JSON description;
+        // OmniStream native path: only the v1 whitelist (UNBOUNDED PRECEDING or
+        // ROWS/RANGE N PRECEDING over proc-time or a TIMESTAMP(3) event-time
+        // order key, plain single-argument SUM/COUNT over BIGINT plus MAX/MIN
+        // on the unbounded frame only, native key types, no constant aggregate
+        // arguments / FILTER / DISTINCT) receives the JSON description;
         // everything else keeps the plain planner description and falls back
         // to Java at graph-validation time.
         if (isNativeEligible(
@@ -375,6 +405,7 @@ public class StreamExecOverAggregate extends ExecNodeBase<RowData>
                 boundedRowsFrame,
                 boundedRangeFrame,
                 rowTimeIdx,
+                orderKeyType,
                 constants,
                 group,
                 inputRowType)) {
@@ -395,15 +426,40 @@ public class StreamExecOverAggregate extends ExecNodeBase<RowData>
                     Arrays.stream(aggInfoList.getActualValueTypes())
                             .map(LogicalTypeDataTypeConverter::fromDataTypeToLogicalType)
                             .toArray(LogicalType[]::new);
-            String oldDescription = transform.getDescription();
+            // Seven-way marker: proc-time (unbounded / ROWS-bounded /
+            // RANGE-bounded) or event time (ROWS / RANGE x unbounded /
+            // bounded). All RowTime markers carry rowTimeIdx; the frame-size
+            // field depends on the frame kind (ROWS: precedingOffset window
+            // rows, RANGE: precedingTimeBoundary millis).
             final String processFunction;
-            Long precedingOffsetPayload = null;
-            Long precedingTimeBoundaryPayload = null;
-            if (unboundedFrame) {
+            final Long precedingOffsetField;
+            final Long precedingTimeBoundaryField;
+            if (rowTimeIdx >= 0) {
+                if (unboundedFrame) {
+                    processFunction =
+                            group.isRows()
+                                    ? NATIVE_ROW_TIME_ROWS_UNBOUNDED_PROCESS_FUNCTION
+                                    : NATIVE_ROW_TIME_RANGE_UNBOUNDED_PROCESS_FUNCTION;
+                    precedingOffsetField = null;
+                    precedingTimeBoundaryField = null;
+                } else if (group.isRows()) {
+                    processFunction = NATIVE_ROW_TIME_ROWS_BOUNDED_PROCESS_FUNCTION;
+                    precedingOffsetField = precedingOffset;
+                    precedingTimeBoundaryField = null;
+                } else {
+                    processFunction = NATIVE_ROW_TIME_RANGE_BOUNDED_PROCESS_FUNCTION;
+                    precedingOffsetField = null;
+                    // RANGE frame: precedingOffset == -boundaryValue (millis).
+                    precedingTimeBoundaryField = precedingOffset;
+                }
+            } else if (unboundedFrame) {
                 processFunction = NATIVE_PROCESS_FUNCTION;
+                precedingOffsetField = null;
+                precedingTimeBoundaryField = null;
             } else if (boundedRowsFrame) {
                 processFunction = NATIVE_ROWS_BOUNDED_PROCESS_FUNCTION;
-                precedingOffsetPayload = Long.valueOf(precedingOffset);
+                precedingOffsetField = precedingOffset;
+                precedingTimeBoundaryField = null;
             } else {
                 processFunction = NATIVE_RANGE_BOUNDED_PROCESS_FUNCTION;
                 // For the RANGE frame precedingOffset already holds the
@@ -411,8 +467,10 @@ public class StreamExecOverAggregate extends ExecNodeBase<RowData>
                 // injected under the distinct "precedingTimeBoundary" name,
                 // the same value the Java function consumes as its
                 // precedingTimeBoundary constructor argument.
-                precedingTimeBoundaryPayload = Long.valueOf(precedingOffset);
+                precedingOffsetField = null;
+                precedingTimeBoundaryField = precedingOffset;
             }
+            String oldDescription = transform.getDescription();
             transform.setDescription(
                     getExtraDescription(
                             oldDescription,
@@ -422,8 +480,9 @@ public class StreamExecOverAggregate extends ExecNodeBase<RowData>
                             inputTransform,
                             partitionKeys,
                             processFunction,
-                            precedingOffsetPayload,
-                            precedingTimeBoundaryPayload));
+                            precedingOffsetField,
+                            precedingTimeBoundaryField,
+                            rowTimeIdx));
             LOG.info("OverAggregate native description injected for {}", oldDescription);
         }
 
@@ -433,29 +492,55 @@ public class StreamExecOverAggregate extends ExecNodeBase<RowData>
     /**
      * Native v1 eligibility. Must stay in sync with the C++ operator whitelist
      * (ProcTimeUnboundedPrecedingFunction / ProcTimeRowsBoundedPrecedingFunction /
-     * ProcTimeRangeBoundedPrecedingFunction) and with ValidateOverAggOPStrategy.
+     * ProcTimeRangeBoundedPrecedingFunction / RowTime{Rows,Range}{Unbounded,Bounded}-
+     * PrecedingFunction) and with ValidateOverAggOPStrategy.
      */
     private boolean isNativeEligible(
             boolean unboundedFrame,
             boolean boundedRowsFrame,
             boolean boundedRangeFrame,
             int rowTimeIdx,
+            LogicalType orderKeyType,
             List<RexLiteral> constants,
             OverSpec.GroupSpec group,
             RowType inputRowType) {
-        // Processing time only: rowtime windows need watermark logic.
-        if (rowTimeIdx >= 0) {
-            return false;
-        }
-        // v1 native frames: UNBOUNDED PRECEDING -> CURRENT ROW, or the ROWS
-        // N PRECEDING / RANGE <interval> PRECEDING bounded frames. Any other
-        // shape (FOLLOWING bounds, mixed bounds) stays on the Java path.
+        // v1 native frames: UNBOUNDED PRECEDING -> CURRENT ROW, or the
+        // N PRECEDING -> CURRENT ROW bounded frame (ROWS or RANGE).
         if (!unboundedFrame && !boundedRowsFrame && !boundedRangeFrame) {
             return false;
         }
-        // v1 does not model constant arguments like SUM(1) (TMP columns).
-        if (!constants.isEmpty()) {
-            return false;
+        if (rowTimeIdx >= 0) {
+            // Event-time windows: the order key must be TIMESTAMP(3) (epoch
+            // millis) - the native operator reads the column as a long. The
+            // planner guarantees a rowtime attribute here; a TIMESTAMP_LTZ(3)
+            // rowtime is intentionally not whitelisted in v1 (the native side
+            // has no session-zone conversion for LTZ).
+            if (!(orderKeyType instanceof TimestampType)
+                    || ((TimestampType) orderKeyType).getPrecision() != 3) {
+                return false;
+            }
+        } else {
+            // Processing time: all three frames are native-eligible now -
+            // UNBOUNDED, ROWS N PRECEDING and (since !413) RANGE <interval>
+            // PRECEDING. The frame-shape check above already rejected every
+            // other shape, and a proc-time attribute is not a TimestampType,
+            // so there is nothing else to constrain here.
+        }
+        // v1 does not model constant AGGREGATE arguments like SUM(1): the
+        // planner materialises them as TMP columns appended after the
+        // original input fields. Frame-boundary constants (the N of
+        // ROWS N PRECEDING / the interval of RANGE) also ride in
+        // overSpec.constants, but they are harmless - the native side only
+        // consumes the computed precedingOffset / precedingTimeBoundary, not
+        // the constant itself - so only aggregates reading TMP columns are
+        // rejected.
+        final int originalInputFields = inputRowType.getFieldCount();
+        for (AggregateCall aggCall : group.getAggCalls()) {
+            for (int argIndex : aggCall.getArgList()) {
+                if (argIndex >= originalInputFields) {
+                    return false;
+                }
+            }
         }
         final boolean boundedFrame = boundedRowsFrame || boundedRangeFrame;
         for (AggregateCall aggCall : group.getAggCalls()) {
@@ -528,7 +613,8 @@ public class StreamExecOverAggregate extends ExecNodeBase<RowData>
             int[] partitionKeys,
             String processFunction,
             Long precedingOffset,
-            Long precedingTimeBoundary) {
+            Long precedingTimeBoundary,
+            int rowTimeIdx) {
         ObjectMapper objectMapper = JacksonMapperFactory.createObjectMapper();
         List<String> inputTypeList = getInputTypes(inputTransform);
         List<String> outputTypeList = getOutputTypes();
@@ -555,16 +641,24 @@ public class StreamExecOverAggregate extends ExecNodeBase<RowData>
         // ROWS-bounded contract with the native operator: the injected window
         // size is the same precedingOffset the Java function consumes
         // (SQL "N PRECEDING" = N+1 rows including the current row); null
-        // (unbounded frame) omits the field.
+        // (unbounded / RANGE frame) omits the field.
         if (precedingOffset != null) {
             jsonMap.put("precedingOffset", precedingOffset);
         }
         // RANGE-bounded contract: the injected window interval in
         // milliseconds, the same value the Java function consumes as its
-        // precedingTimeBoundary (SQL "RANGE <interval> PRECEDING"); null
-        // (unbounded / ROWS-bounded frame) omits the field.
+        // precedingTimeBoundary (SQL "RANGE <interval> PRECEDING" - the
+        // planner's precedingOffset for a RANGE frame is -boundaryValue,
+        // the interval's millis, without the ROWS +1); null (unbounded /
+        // ROWS-bounded frame) omits the field.
         if (precedingTimeBoundary != null) {
             jsonMap.put("precedingTimeBoundary", precedingTimeBoundary);
+        }
+        // RowTime contract: the event-time column index (TIMESTAMP(3)); the
+        // native operator reads the column as a long. -1 (proc time) omits
+        // the field.
+        if (rowTimeIdx >= 0) {
+            jsonMap.put("rowTimeIdx", rowTimeIdx);
         }
         jsonMap.put("originDescription", oldDescription);
         jsonMap.put("inputTypes", inputTypeList);

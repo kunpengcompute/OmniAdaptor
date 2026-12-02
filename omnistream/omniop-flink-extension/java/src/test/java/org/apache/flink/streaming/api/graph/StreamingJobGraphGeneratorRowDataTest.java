@@ -141,4 +141,72 @@ class StreamingJobGraphGeneratorRowDataTest {
         assertEquals("{}", window.getOperatorDescription());
         assertEquals("{}", join.getOperatorDescription());
     }
+
+    private static final String DIRECT_CALC =
+            "{\"originDescription\": \"[9]:Calc(select=[window_start AS starttime, window_end AS"
+                + " endtime, num])\", \"inputTypes\": [\"BIGINT\", \"BIGINT NOT NULL\","
+                + " \"TIMESTAMP_WITHOUT_TIME_ZONE(3) NOT NULL\", \"TIMESTAMP_WITHOUT_TIME_ZONE(3)"
+                + " NOT NULL\"], \"outputTypes\": [\"TIMESTAMP_WITHOUT_TIME_ZONE(3) NOT NULL\","
+                + " \"TIMESTAMP_WITHOUT_TIME_ZONE(3) NOT NULL\", \"BIGINT NOT NULL\"], \"indices\":"
+                + " [{\"exprType\": \"FIELD_REFERENCE\", \"dataType\": 2, \"colVal\": 2},"
+                + " {\"exprType\": \"FIELD_REFERENCE\", \"dataType\": 2, \"colVal\": 3},"
+                + " {\"exprType\": \"FIELD_REFERENCE\", \"dataType\": 2, \"colVal\": 1}],"
+                + " \"condition\": null}";
+    private static final String DIRECT_LOCAL =
+            "{\"originDescription\": \"[10]:LocalWindowAggregate(window=[HOP(win_start=[starttime],"
+                + " win_end=[endtime], size=[10 s], slide=[2 s])], select=[MAX(num) AS max$0,"
+                + " COUNT(*) AS count1$1, slice_end('w$) AS $window_end])\", \"inputTypes\":"
+                + " [\"TIMESTAMP_WITHOUT_TIME_ZONE(3) NOT NULL\", \"TIMESTAMP_WITHOUT_TIME_ZONE(3)"
+                + " NOT NULL\", \"BIGINT NOT NULL\"], \"outputTypes\": [\"BIGINT\", \"BIGINT\","
+                + " \"BIGINT\"], \"grouping\": [], \"aggInfoList\": {\"accTypes\": [\"BIGINT\","
+                + " \"BIGINT\"], \"aggValueTypes\": [\"BIGINT\"], \"aggregateCalls\": [{\"name\":"
+                + " \"MAX($2)\", \"aggregationFunction\": \"LongMaxAggFunction\", \"aggIndex\": 0,"
+                + " \"argIndexes\": [2], \"consumeRetraction\": \"false\", \"filterArg\": -1},"
+                + " {\"name\": \"COUNT()\", \"aggregationFunction\": \"Count1AggFunction\","
+                + " \"aggIndex\": 1, \"argIndexes\": [], \"consumeRetraction\": \"false\","
+                + " \"filterArg\": -1}], \"indexOfCountStar\": 1, \"countStarInserted\": true},"
+                + " \"distinctInfos\": [], \"timeAttributeIndex\": 2147483647, \"windowSize\":"
+                + " 10000, \"windowSlide\": 2000, \"shiftTimeZone\": \"UTC\", \"windowEndIndex\":"
+                + " 1, \"window\": \"HOP(size=[10 s], slide=[2 s])\", \"timeType\": \"event\","
+                + " \"timeAttributeType\": \"TIMESTAMP_WITHOUT_TIME_ZONE(3)\"}";
+
+    private void directLocalFixture(String mutation, boolean expected) throws Exception {
+        StreamNode global = node("GlobalWindowAggregate[7]", "{}");
+        StreamNode calc = node("Calc[9]", DIRECT_CALC);
+        StreamNode local = node("LocalWindowAggregate[10]", DIRECT_LOCAL);
+        org.apache.flink.shaded.jackson2.com.fasterxml.jackson.databind.node.ObjectNode config =
+                (org.apache.flink.shaded.jackson2.com.fasterxml.jackson.databind.node.ObjectNode)
+                        MAPPER.readTree(local.getOperatorDescription());
+        if ("keyed".equals(mutation)) config.putArray("grouping").add(0);
+        if ("proctime".equals(mutation)) config.put("timeType", "processing");
+        if ("timezone".equals(mutation)) config.put("shiftTimeZone", "Asia/Shanghai");
+        if ("end".equals(mutation)) config.put("windowEndIndex", 99);
+        if ("missing-end".equals(mutation)) config.remove("windowEndIndex");
+        if ("sum".equals(mutation))
+            ((org.apache.flink.shaded.jackson2.com.fasterxml.jackson.databind.node.ObjectNode)
+                            config.path("aggInfoList").path("aggregateCalls").get(0))
+                    .put("name", "SUM($2)");
+        local.setOperatorDescription(MAPPER.writeValueAsString(config));
+        connect(global, calc, 0);
+        connect(calc, local, 0);
+        StreamNode other = node("Sink[11]", "{}");
+        if ("fanout".equals(mutation)) connect(calc, other, 0);
+        StreamingJobGraphGenerator.applyOmniStreamRowDataConfig(graph(global, calc, local, other));
+        assertEquals(expected, description(calc).has("OutputRecordType"));
+        assertEquals(expected, description(local).has("InputRecordType"));
+    }
+
+    @Test
+    void directLocalMaxCountAcceptsExactQ5Projection() throws Exception {
+        directLocalFixture("", true);
+    }
+
+    @Test
+    void directLocalRejectsUnsupportedTopologyAndWindowConfiguration() throws Exception {
+        for (String mutation :
+                Arrays.asList(
+                        "keyed", "proctime", "timezone", "end", "missing-end", "sum", "fanout")) {
+            directLocalFixture(mutation, false);
+        }
+    }
 }

@@ -688,7 +688,7 @@ public class StreamingJobGraphGenerator {
      * Configures BinaryRowData only when every direct consumer can read it.
      * GlobalWindowAgg -> WindowJoin uses InputRecordType1/2 and OutputRecordType.
      * GlobalWindowAgg -> projection-only Calc uses InputRecordType and OutputRecordType.
-     * Calc converts its input back to VectorBatch; its output is never marked as RowData.
+     * A compatible unkeyed MAX/COUNT local aggregate can consume Calc RowData directly.
      * Non-JSON descriptions are left unchanged and keep the VectorBatch path.
      */
     static void applyOmniStreamRowDataConfig(StreamGraph streamGraph) {
@@ -726,6 +726,7 @@ public class StreamingJobGraphGenerator {
                 if (downstream.getOperatorName().contains("Calc")) {
                     addDescription(downstream, "InputRecordType", "BINARY_ROW_DATA");
                     LOG.info("Configured StreamCalc Input Record Type");
+                    configureDirectLocalRowData(streamGraph, downstream);
                 } else {
                     addDescription(downstream, "InputRecordType" + edge.getTypeNumber(), "BINARY_ROW_DATA");
                     LOG.info("Configured {} side of WindowJoin for RowData", edge.getTypeNumber() == 1 ? "LEFT" : "RIGHT");
@@ -733,6 +734,79 @@ public class StreamingJobGraphGenerator {
             }
         }
     }
+    // Keep the VectorBatch path unless every consumer accepts direct RowData.
+    private static void configureDirectLocalRowData(StreamGraph graph, StreamNode calc) {
+        if (!isCalcValidForRowData(calc) || calc.getOutEdges().isEmpty()) {
+            return;
+        }
+        try {
+            JsonNode projection = objectMapper.readTree(calc.getOperatorDescription());
+            JsonNode types = projection.path("outputTypes");
+            if (!types.isArray() || types.size() == 0) {
+                return;
+            }
+            for (JsonNode type : types) {
+                String text = type.asText().replace(" NOT NULL", "");
+                if (!"BIGINT".equals(text) && !"TIMESTAMP_WITHOUT_TIME_ZONE(3)".equals(text)) {
+                    return;
+                }
+            }
+            for (StreamEdge edge : calc.getOutEdges()) {
+                StreamNode local = graph.getStreamNode(edge.getTargetId());
+                if (local == null
+                        || !local.getOperatorName().contains("LocalWindowAgg")
+                        || !hasJsonDescription(local)) {
+                    return;
+                }
+                JsonNode config = objectMapper.readTree(local.getOperatorDescription());
+                if (!config.path("grouping").isArray()
+                        || config.path("grouping").size() != 0
+                        || !config.path("windowEndIndex").isInt()
+                        || !"event".equals(config.path("timeType").asText())
+                        || !"UTC".equals(config.path("shiftTimeZone").asText())
+                        || !config.path("inputTypes").equals(types)) {
+                    return;
+                }
+                int end = config.path("windowEndIndex").asInt();
+                if (end < 0
+                        || end >= types.size()
+                        || !types.get(end).asText().startsWith("TIMESTAMP_WITHOUT_TIME_ZONE(3)")) {
+                    return;
+                }
+                JsonNode calls = config.path("aggInfoList").path("aggregateCalls");
+                if (!calls.isArray() || calls.size() == 0) {
+                    return;
+                }
+                for (JsonNode call : calls) {
+                    String name = call.path("name").asText();
+                    if ((!name.startsWith("MAX(") && !name.startsWith("COUNT("))
+                            || call.path("filterArg").asInt(-1) != -1
+                            || !"false".equals(call.path("consumeRetraction").asText())) {
+                        return;
+                    }
+                    for (JsonNode argument : call.path("argIndexes")) {
+                        int index = argument.asInt(-1);
+                        if (index < 0
+                                || index >= types.size()
+                                || !types.get(index).asText().startsWith("BIGINT")) {
+                            return;
+                        }
+                    }
+                }
+            }
+            addDescription(calc, "OutputRecordType", "BINARY_ROW_DATA");
+            for (StreamEdge edge : calc.getOutEdges()) {
+                addDescription(
+                        graph.getStreamNode(edge.getTargetId()),
+                        "InputRecordType",
+                        "BINARY_ROW_DATA");
+            }
+            LOG.info("Configured direct RowData Calc -> LocalWindowAgg");
+        } catch (JsonProcessingException e) {
+            LOG.warn("Cannot enable direct local RowData for {}", calc.getOperatorName(), e);
+        }
+    }
+
     private void overrideVertices() {
         // The input para is the entire job chain.
         // the member jobType, taskTypes, operatorTypes in class OmniGraphOverride is assigned value by the method.

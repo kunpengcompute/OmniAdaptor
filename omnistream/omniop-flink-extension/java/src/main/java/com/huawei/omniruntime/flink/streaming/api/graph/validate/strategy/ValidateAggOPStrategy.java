@@ -46,11 +46,11 @@ public class ValidateAggOPStrategy extends AbstractValidateOperatorStrategy {
     private static final Map<String, List<String>> SUPPORT_AGG_FUNCTION_DATATYPE = new HashMap<>();
 
     static {
-        SUPPORT_AGG_FUNCTION_DATATYPE.put("MAX", Arrays.asList("BIGINT", "VARCHAR(2147483647)"));
-        SUPPORT_AGG_FUNCTION_DATATYPE.put("AVG", Arrays.asList("BIGINT", "INTEGER"));
-        SUPPORT_AGG_FUNCTION_DATATYPE.put("COUNT", Collections.singletonList("BIGINT"));
-        SUPPORT_AGG_FUNCTION_DATATYPE.put("MIN", Arrays.asList("BIGINT", "VARCHAR(2147483647)"));
-        SUPPORT_AGG_FUNCTION_DATATYPE.put("SUM", Collections.singletonList("BIGINT"));
+        SUPPORT_AGG_FUNCTION_DATATYPE.put("MAX", Arrays.asList("INTEGER", "BIGINT", "VARCHAR(2147483647)"));
+        SUPPORT_AGG_FUNCTION_DATATYPE.put("AVG", Arrays.asList("INTEGER", "BIGINT"));
+        SUPPORT_AGG_FUNCTION_DATATYPE.put("COUNT", Arrays.asList("BIGINT", "VARCHAR(2147483647)"));
+        SUPPORT_AGG_FUNCTION_DATATYPE.put("MIN", Arrays.asList("INTEGER", "BIGINT", "VARCHAR(2147483647)"));
+        SUPPORT_AGG_FUNCTION_DATATYPE.put("SUM", Arrays.asList("INTEGER", "BIGINT"));
         SUPPORT_AGG_FUNCTION_DATATYPE.put("SUM0", Collections.singletonList("BIGINT"));
         SUPPORT_AGG_FUNCTION_DATATYPE.put("last_string_value_without_retract", Collections.singletonList("VARCHAR(2147483647)"));
         SUPPORT_AGG_FUNCTION_DATATYPE.put("JSON_OBJECTAGG", SUPPORT_JSON_VALUE_TYPES);

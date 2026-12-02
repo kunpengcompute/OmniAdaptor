@@ -53,7 +53,7 @@ public abstract class AbstractValidateOperatorStrategy {
             "DECIMAL128",
             "TIMESTAMP_WITH_LOCAL_TIME_ZONE(3)"));
 
-    private static final Set<String> SUPPORT_JOIN_KEY_TYPES = new HashSet<>(Arrays.asList("INT", "BIGINT", "VARCHAR"));
+    private static final Set<String> SUPPORT_JOIN_KEY_TYPES = new HashSet<>(Arrays.asList("INTEGER", "BIGINT", "VARCHAR"));
 
     private static final Logger LOG = LoggerFactory.getLogger(AbstractValidateOperatorStrategy.class);
 

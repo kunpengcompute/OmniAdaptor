@@ -250,6 +250,21 @@ public class ValidateWatermarkOPStrategy extends AbstractValidateOperatorStrateg
                 return false;
             }
         }
+        // Native WatermarkAssigner subtracts the second argument as the out-of-orderness in
+        // milliseconds. Require it to be a non-null numeric literal; otherwise fall back to
+        // Flink instead of sending an intervalSecond value that native cannot parse.
+        Object intervalArg = args.get(1);
+        if (!(intervalArg instanceof Map)) {
+            LOG.info("Watermark {} interval argument is not a map", functionName);
+            return false;
+        }
+        Map<String, Object> intervalMap = (Map<String, Object>) intervalArg;
+        if (!"LITERAL".equals(intervalMap.get("exprType"))
+                || Boolean.TRUE.equals(intervalMap.get("isNull"))
+                || !(intervalMap.get("value") instanceof Number)) {
+            LOG.info("Watermark {} interval argument is not a numeric literal", functionName);
+            return false;
+        }
         return true;
     }
 

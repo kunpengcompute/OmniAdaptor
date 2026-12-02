@@ -194,6 +194,7 @@ public final class OmniGraphOverride {
             // per-operator validation gate (validateOperatorByNameForOmniTask) for Table API plans.
             SUPPORT_OP_NAME.addAll(Arrays.asList(
                     "Calc",
+                    "IntervalJoin",
                     "LookupJoin",
                     "TemporalJoin",
                     "WatermarkAssigner",
@@ -211,6 +212,7 @@ public final class OmniGraphOverride {
                     "GlobalGroupAggregate",
                     "IncrementalGroupAggregate",
                     "Join",
+                    "IntervalJoin",
                     "LookupJoin",
                     "WindowAggregate",
                     "WindowJoin",
@@ -238,7 +240,7 @@ public final class OmniGraphOverride {
                 "IncrementalGroupAggregate", "Join", "LookupJoin", "WindowAggregate", "WindowJoin", "TemporalJoin", "GroupWindowAggregate",
                 "Deduplicate", "WindowDeduplicate", "Expand", "GlobalWindowAggregate", "LocalWindowAggregate", "WatermarkAssigner", "Rank",
                 "Limit", "WindowRank", "WindowTableFunction", "StreamRecordTimestampInserter", "ConstraintEnforcer",
-                "ChangelogNormalize", "DropUpdateBefore", "SinkMaterializer", "TemporalSort"));
+                "ChangelogNormalize", "DropUpdateBefore", "SinkMaterializer", "TemporalSort", "IntervalJoin"));
         // Snapshot the baseline whitelist determined by performanceMode, so that setStateBackend()/setNext()
         // restrictions can be reset per job. Must be taken inside the static block AFTER SUPPORT_OP_NAME is
         // populated (field initializers would capture the still-empty set).
@@ -401,14 +403,40 @@ public final class OmniGraphOverride {
             for (StreamNode node : streamNodes) {
                 String operatorName = node.getOperatorName();
                 boolean isWindow = operatorName != null && operatorName.contains("Window");
-                nowChainDoSplit = nowChainDoSplit || isWindow || containsCurrentWatermark(node);
+                nowChainDoSplit = nowChainDoSplit || isWindow
+                        || isRowTimeIntervalJoin(node) || containsCurrentWatermark(node);
             }
             vertexConfig.setSplitWatermark(otherChainDoSplit || nowChainDoSplit);
         }
         return vertexConfig.isSplitWatermark();
     }
+    /**
+     * Detect a native row-time interval join from its operator description
+     * ({@code "operator":"RowTimeIntervalJoin"}).
+     *
+     * <p>Row-time interval join keeps caches keyed by event time and emits outer-join padding from
+     * event-time timers, so it must observe watermarks interleaved with the exact rows at which the
+     * upstream watermark assigner would have emitted them. Enabling split-watermark mode on the
+     * feeding {@code WatermarkAssignerOperator} slices a vector batch precisely at those emission
+     * points ({@code WatermarkAssignerOperator::processBatchWatermark}); without it the whole batch
+     * is processed at one (possibly stale) operator time, which can change outer-join padding order
+     * relative to Flink's row-by-row execution. Proc-time interval join is intentionally excluded
+     * because it does not depend on event-time watermarks.
+     */
+    private static boolean isRowTimeIntervalJoin(StreamNode node)
+    {
+        String operatorDescription = node.getOperatorDescription();
+        if (operatorDescription == null || !operatorDescription.trim().startsWith("{")) {
+            return false;
+        }
+        Map<String, Object> descriptionMap = toJsonMap(operatorDescription);
+        return descriptionMap != null
+                && "RowTimeIntervalJoin".equals(descriptionMap.get("operator"))
+                && Boolean.TRUE.equals(descriptionMap.get("isEventTime"));
+    }
 
-    private static boolean containsCurrentWatermark(StreamNode node) {
+    private static boolean containsCurrentWatermark(StreamNode node)
+    {
         String operatorDescription = node.getOperatorDescription();
         if (operatorDescription == null || !operatorDescription.trim().startsWith("{")) {
             return false;
@@ -677,6 +705,11 @@ public final class OmniGraphOverride {
         }
         switch (jobType) {
             case SQL:
+                if (operatorName.startsWith("IntervalJoin") && isCheckpointingEnabled(streamGraph)) {
+                    LOG.info("IntervalJoin {} falls back to stock Flink: checkpointing is enabled and "
+                            + "native interval join state snapshots are not implemented", operatorName);
+                    return true;
+                }
                 // check partitioner type
                 if (validatePartitioner(vertexID, node, streamGraph, operatorName)) {
                     return true;

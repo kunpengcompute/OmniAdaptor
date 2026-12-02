@@ -11,6 +11,7 @@
 
 package org.apache.flink.table.planner.plan.nodes.exec.util;
 
+import org.apache.calcite.rel.type.RelDataType;
 import org.apache.calcite.rex.RexCall;
 import org.apache.calcite.rex.RexFieldAccess;
 import org.apache.calcite.rex.RexInputRef;
@@ -27,6 +28,7 @@ import org.apache.calcite.util.TimestampString;
 import org.apache.calcite.util.Sarg;
 import org.apache.flink.table.planner.calcite.FlinkTypeFactory;
 import org.apache.flink.table.types.logical.LogicalType;
+import org.apache.flink.table.types.logical.VarCharType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -34,6 +36,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedList;
@@ -639,6 +642,22 @@ public class RexNodeUtil {
         return endpoint;
     }
 
+    private static Object decimalLiteralValue(BigDecimal value, RelDataType type) {
+        BigDecimal scaled = value.setScale(type.getScale());
+        if (type.getPrecision() < 19) {
+            return scaled.unscaledValue().longValueExact();
+        }
+        return scaled.unscaledValue().toString();
+    }
+
+    private static Object sargLiteralValue(Object endpoint, RexNode operand) {
+        RelDataType type = operand.getType();
+        if (type.getSqlTypeName() == SqlTypeName.DECIMAL && endpoint instanceof BigDecimal) {
+            return decimalLiteralValue((BigDecimal) endpoint, type);
+        }
+        return extractSargEndpoint(endpoint);
+    }
+
     public static Map<String, Object> buildJsonMap(RexNode rexNode) {
         Map<String, Object> jsonMap = new LinkedHashMap<>();
         if (rexNode instanceof RexCall) {
@@ -688,7 +707,10 @@ public class RexNodeUtil {
             } else if (rexCall.operands.size() == 2 && binaryType != null) {
                 jsonMap.put("exprType",  OperatorExprType.BINARY.name());
                 setDataType(rexCall,jsonMap, "returnType");
-                jsonMap.put("operator", binaryType.name());
+                // Flink returns NULL when a DECIMAL product exceeds its result precision.
+                boolean decimalProduct = binaryType == BinaryExprType.MULTIPLY
+                        && rexCall.getType().getSqlTypeName() == SqlTypeName.DECIMAL;
+                jsonMap.put("operator", decimalProduct ? "TRY_MULTIPLY" : binaryType.name());
                 // 当一侧是 DATE、另一侧是 TIMESTAMP 时，native 的 DATE（epoch 天）必须提升
                 // 为 TIMESTAMP（epoch 毫秒）表示，使二元运算在相同单位上比较/相加。
                 // 由目标操作数决定是否提升。
@@ -734,14 +756,17 @@ public class RexNodeUtil {
             setDataType(rexLiteral, jsonMap, "dataType");
             jsonMap.put("isNull", rexLiteral.isNull());
             if (!rexLiteral.isNull()){
-                Object value = rexLiteral.getValue2();
                 SqlTypeName typeName = rexLiteral.getType().getSqlTypeName();
-                if (typeName == SqlTypeName.DOUBLE && value instanceof Number) {
+                Object value;
+                if (typeName == SqlTypeName.DECIMAL) {
+                    value = decimalLiteralValue(rexLiteral.getValueAs(BigDecimal.class), rexLiteral.getType());
+                } else if (typeName == SqlTypeName.DOUBLE && rexLiteral.getValue() instanceof Number) {
                     value = ((Number) rexLiteral.getValue()).doubleValue();
+                } else {
+                    value = rexLiteral.getValue2();
                 }
                 jsonMap.put("value",value);
             }
-            // todo: for DECIMAL64D and DECIMAL128, add fields: precision and scale
             return jsonMap;
 
         } else if (rexNode instanceof RexInputRef){
@@ -1011,6 +1036,15 @@ public class RexNodeUtil {
 
     /** 合成的 BIGINT 字面量，用于下推后的 TIME 算术及 {@link #buildDateToTimestamp}
      *  中的天长常量与零偏移。 */
+    static Map<String, Object> buildIntLiteral(int value) {
+        Map<String, Object> literal = new LinkedHashMap<>();
+        literal.put("exprType", "LITERAL");
+        literal.put("dataType", RexTypeToIdMap.get("INTEGER"));
+        literal.put("isNull", false);
+        literal.put("value", value);
+        return literal;
+    }
+
     private static Map<String, Object> buildLongLiteral(long value) {
         Map<String, Object> literalMap = new LinkedHashMap<>();
         literalMap.put("exprType", OperatorExprType.LITERAL.name());
@@ -1110,10 +1144,22 @@ public class RexNodeUtil {
             jsonMap.put("Case"+Integer.toString(i + 1), caseMap);
         }
         // else 分支按与上面 WHEN-result 分支相同的规则做提升。
-        jsonMap.put(
-                "else",
-                buildJsonMapWithTemporalPromotion(
-                        operands.get(operands.size() - 1), rexCall));
+        RexNode defaultValue = operands.get(operands.size() - 1);
+        Map<String, Object> defaultExpression = buildJsonMapWithTemporalPromotion(defaultValue, rexCall);
+        if (numOfCases == 1
+                && operands.get(0).getKind() == SqlKind.EQUALS
+                && RexLiteral.isNullLiteral(operands.get(1))
+                && rexCall.getType().getSqlTypeName() == SqlTypeName.CHAR
+                && defaultValue.getType().getSqlTypeName() == SqlTypeName.CHAR) {
+            // Calcite lowers NULLIF to CASE; Flink casts the non-null branch to the fixed-width result.
+            Map<String, Object> fixedWidth = new LinkedHashMap<>();
+            fixedWidth.put("exprType", "FUNCTION");
+            fixedWidth.put("function_name", "flink_char_width");
+            setDataType(rexCall, fixedWidth, "returnType");
+            fixedWidth.put("arguments", Arrays.asList(defaultExpression, buildIntLiteral(rexCall.getType().getPrecision())));
+            defaultExpression = fixedWidth;
+        }
+        jsonMap.put("else", defaultExpression);
         return jsonMap;
     }
 
@@ -1174,7 +1220,7 @@ public class RexNodeUtil {
                 Map<String, Object> literalMap = new LinkedHashMap<>();
                 literalMap.put("exprType", "LITERAL");
                 literalMap.put("isNull", false);
-                literalMap.put("value", extractSargEndpoint(values.get(i)));
+                literalMap.put("value", sargLiteralValue(values.get(i), operands.get(0)));
                 setDataType(operands.get(0), literalMap, "dataType");
                 normalizeCharToVarchar(literalMap);
                 inArgs.add(literalMap);
@@ -1196,7 +1242,7 @@ public class RexNodeUtil {
                 Map<String, Object> literalMap = new LinkedHashMap<>();
                 literalMap.put("exprType", "LITERAL");
                 literalMap.put("isNull", false);
-                literalMap.put("value", extractSargEndpoint(r.lowerEndpoint()));
+                literalMap.put("value", sargLiteralValue(r.lowerEndpoint(), operands.get(0)));
                 setDataType(operands.get(0), literalMap, "dataType");
                 normalizeCharToVarchar(literalMap);
                 inArgs.add(literalMap);
@@ -1254,7 +1300,7 @@ public class RexNodeUtil {
                     Map<String, Object> lowMap = new LinkedHashMap<>();
                     lowMap.put("exprType", "LITERAL");
                     lowMap.put("isNull", false);
-                    lowMap.put("value", extractSargEndpoint(lowerBound));
+                    lowMap.put("value", sargLiteralValue(lowerBound, operands.get(0)));
                     setDataType(operands.get(0), lowMap, "dataType");
                     normalizeCharToVarchar(lowMap);
                     betweenMap.put("lower_bound", lowMap);
@@ -1262,7 +1308,7 @@ public class RexNodeUtil {
                     Map<String, Object> upMap = new LinkedHashMap<>();
                     upMap.put("exprType", "LITERAL");
                     upMap.put("isNull", false);
-                    upMap.put("value", extractSargEndpoint(upperBound));
+                    upMap.put("value", sargLiteralValue(upperBound, operands.get(0)));
                     setDataType(operands.get(0), upMap, "dataType");
                     normalizeCharToVarchar(upMap);
                     betweenMap.put("upper_bound", upMap);
@@ -1347,7 +1393,38 @@ public class RexNodeUtil {
         jsonMap.put("exprType", "FUNCTION");
         Map<String, Object> childMap = buildJsonMap(operands.get(0));
         SqlTypeName currentTypeName = rexCall.getType().getSqlTypeName();
-        SqlTypeName childTypeName = operands.get(0).getType().getSqlTypeName();
+        RelDataType childType = operands.get(0).getType();
+        SqlTypeName childTypeName = childType.getSqlTypeName();
+        boolean isTimeWithoutFraction = childTypeName == SqlTypeName.TIME && childType.getPrecision() == 0;
+        boolean isSupportedTimestamp =
+                childTypeName == SqlTypeName.TIMESTAMP && hasSupportedTimestampPrecision(operands.get(0));
+        if (currentTypeName == SqlTypeName.VARCHAR
+                && (childTypeName == SqlTypeName.DECIMAL || childTypeName == SqlTypeName.DATE
+                    || isTimeWithoutFraction || isSupportedTimestamp)) {
+            setDataType(rexCall, jsonMap, "returnType");
+            List<Map<String, Object>> arguments = new ArrayList<>();
+            arguments.add(childMap);
+            if (childTypeName == SqlTypeName.DATE) {
+                jsonMap.put("function_name", "flink_date_to_string");
+            } else if (childTypeName == SqlTypeName.TIME) {
+                jsonMap.put("function_name", "flink_time_to_string");
+            } else if (childTypeName == SqlTypeName.DECIMAL) {
+                jsonMap.put("function_name", "flink_decimal_to_string");
+                arguments.add(buildIntLiteral(childType.getScale()));
+            } else {
+                jsonMap.put("function_name", "flink_timestamp_to_string");
+                arguments.add(buildIntLiteral(childType.getPrecision()));
+            }
+            jsonMap.put("arguments", arguments);
+            int targetLength = rexCall.getType().getPrecision();
+            if (targetLength > 0 && targetLength < VarCharType.MAX_LENGTH) {
+                Map<String, Object> formatted = new LinkedHashMap<>(jsonMap);
+                formatted.put("width", VarCharType.MAX_LENGTH);
+                jsonMap.put("function_name", "flink_substr");
+                jsonMap.put("arguments", Arrays.asList(formatted, buildIntLiteral(1), buildIntLiteral(targetLength)));
+            }
+            return jsonMap;
+        }
         boolean decimalSameScale = currentTypeName == SqlTypeName.DECIMAL
                 && childTypeName == SqlTypeName.DECIMAL
                 && rexCall.getType().getScale() == operands.get(0).getType().getScale();
@@ -1401,16 +1478,12 @@ public class RexNodeUtil {
         jsonMap.put("function_name", "regexp_replace");
         List<Map<String, Object>> regexpReplaceArgs = new ArrayList<>();
         // 3 Flink arguments: string, pattern, replacement
-        regexpReplaceArgs.add(buildJsonMap(operands.get(0)));
-        regexpReplaceArgs.add(buildJsonMap(operands.get(1)));
-        regexpReplaceArgs.add(buildJsonMap(operands.get(2)));
-        // 4th argument: position = 1 (replace from first character)
-        Map<String, Object> positionLiteral = new LinkedHashMap<>();
-        positionLiteral.put("exprType", "LITERAL");
-        positionLiteral.put("isNull", false);
-        positionLiteral.put("value", 1);
-        positionLiteral.put("dataType", 1); // INT type
-        regexpReplaceArgs.add(positionLiteral);
+        for (RexNode operand : operands) {
+            Map<String, Object> argument = buildJsonMap(operand);
+            normalizeCharToVarchar(argument);
+            regexpReplaceArgs.add(argument);
+        }
+        regexpReplaceArgs.add(buildIntLiteral(1));
         jsonMap.put("arguments", regexpReplaceArgs);
         LOG.info("The REGEXP_REPLACE expression is {} ", rexCall.toString());
         return jsonMap;

@@ -102,9 +102,9 @@ final class StringExprHandlers {
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.RIGHT, "right");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.UPPER, "upper");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.POSITION, "position");
-        RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.INITCAP, "initcap");
-        RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.TO_BASE64, "base64");
-        RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.ASCII, "ascii");
+        RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.INITCAP, "flink_initcap");
+        RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.TO_BASE64, "flink_base64");
+        RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.ASCII, "flink_ascii");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.REVERSE, "reverse");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.CHR, "chr");
 
@@ -149,6 +149,10 @@ final class StringExprHandlers {
 
     static Map<String, Object> handleRegexpExtract(RexCall rexCall, List<RexNode> operands,
             Map<String, Object> jsonMap, SpecialExprType specialType) {
+        if (operands.size() != 2 && operands.size() != 3) {
+            jsonMap.put("exprType", "INVALID");
+            return jsonMap;
+        }
         jsonMap.put("exprType", "FUNCTION");
         RexNodeUtil.setDataType(rexCall, jsonMap, "returnType");
         jsonMap.put("function_name", "regex_extract_null");
@@ -156,7 +160,11 @@ final class StringExprHandlers {
         List<Map<String, Object>> regArgs = new ArrayList<>();
         regArgs.add(RexNodeUtil.buildJsonMap(operands.get(0)));
         regArgs.add(RexNodeUtil.buildJsonMap(operands.get(1)));
-        regArgs.add(RexNodeUtil.buildJsonMap(operands.get(2)));
+        if (operands.size() == 3) {
+            regArgs.add(RexNodeUtil.buildJsonMap(operands.get(2)));
+        } else {
+            regArgs.add(RexNodeUtil.buildIntLiteral(0));
+        }
         jsonMap.put("arguments", regArgs);
         LOG.info("The expression is {} ", rexCall.toString());
         return jsonMap;
@@ -261,21 +269,11 @@ final class StringExprHandlers {
 
     static Map<String, Object> handleOverlay(RexCall rexCall, List<RexNode> operands,
             Map<String, Object> jsonMap, SpecialExprType specialType) {
-        // OVERLAY(string1 PLACING string2 FROM integer1 [FOR integer2]) -> string.
-        // Calcite lowers PLACING/FROM/FOR syntax to a RexCall named "OVERLAY" with
-        // operands [string1, string2, integer1] (3-arg, FOR omitted) or
-        // [string1, string2, integer1, integer2] (4-arg). Maps to the vectorized
-        // "overlay" registered in OmniOperatorJIT vectorization as
-        // {OMNI_VARCHAR, OMNI_VARCHAR, OMNI_INT, OMNI_INT} -> OMNI_VARCHAR
-        // (functions/String.h, OverlayFunction). pos is 1-based, aligned with Flink.
-        // The vectorized layer only registers the 4-arg overload; when FOR is
-        // omitted, Flink defaults length to CHAR_LENGTH(string2). The native
-        // OverlayFunction treats len < 0 as "use replace string length" (Unicode
-        // chars), so we synthesize len = -1 to express that default, which is
-        // semantically equivalent to Flink's behavior.
+        // Flink uses Java string offsets. The three-argument overload supplies
+        // the replacement's UTF-16 length when FOR is absent.
         jsonMap.put("exprType", "FUNCTION");
         RexNodeUtil.setDataType(rexCall, jsonMap, "returnType");
-        jsonMap.put("function_name", "overlay");
+        jsonMap.put("function_name", "flink_overlay");
         List<Map<String, Object>> overlayArgs = new ArrayList<>();
         Map<String, Object> overlayInputArg = RexNodeUtil.buildJsonMap(operands.get(0));
         RexNodeUtil.normalizeCharToVarchar(overlayInputArg);
@@ -285,19 +283,9 @@ final class StringExprHandlers {
         overlayArgs.add(overlayReplaceArg);
         Map<String, Object> overlayPosArg = RexNodeUtil.buildJsonMap(operands.get(2));
         overlayArgs.add(overlayPosArg);
-        Map<String, Object> overlayLenArg;
         if (operands.size() >= 4) {
-            overlayLenArg = RexNodeUtil.buildJsonMap(operands.get(3));
-        } else {
-            // Flink default: omitted FOR length == CHAR_LENGTH(string2).
-            // Native treats len < 0 as "use replace length", so -1 expresses it.
-            overlayLenArg = new LinkedHashMap<>();
-            overlayLenArg.put("exprType", "LITERAL");
-            overlayLenArg.put("dataType", RexNodeUtil.RexTypeToIdMap.get("INTEGER"));
-            overlayLenArg.put("isNull", false);
-            overlayLenArg.put("value", -1);
+            overlayArgs.add(RexNodeUtil.buildJsonMap(operands.get(3)));
         }
-        overlayArgs.add(overlayLenArg);
         jsonMap.put("arguments", overlayArgs);
         LOG.info("The OVERLAY expression is {} ", rexCall.toString());
         return jsonMap;
@@ -445,7 +433,9 @@ final class StringExprHandlers {
         jsonMap.put("function_name", "LTrim");
         List<Map<String, Object>> ltrimArgList = new ArrayList<>();
         if (operands.size() == 1) {
-            ltrimArgList.add(RexNodeUtil.buildJsonMap(operands.get(0)));
+            Map<String, Object> arg = RexNodeUtil.buildJsonMap(operands.get(0));
+            RexNodeUtil.normalizeCharToVarchar(arg);
+            ltrimArgList.add(arg);
         } else {
             Map<String, Object> argMap1 = RexNodeUtil.buildJsonMap(operands.get(1));
             if (argMap1.containsKey("dataType") && argMap1.get("dataType").equals(16)) {
@@ -469,7 +459,9 @@ final class StringExprHandlers {
         jsonMap.put("function_name", "RTrim");
         List<Map<String, Object>> rtrimArgList = new ArrayList<>();
         if (operands.size() == 1) {
-            rtrimArgList.add(RexNodeUtil.buildJsonMap(operands.get(0)));
+            Map<String, Object> arg = RexNodeUtil.buildJsonMap(operands.get(0));
+            RexNodeUtil.normalizeCharToVarchar(arg);
+            rtrimArgList.add(arg);
         } else {
             Map<String, Object> argMap1 = RexNodeUtil.buildJsonMap(operands.get(1));
             if (argMap1.containsKey("dataType") && argMap1.get("dataType").equals(16)) {

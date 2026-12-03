@@ -165,7 +165,7 @@ public class StreamExecGroupAggregate extends StreamExecAggregateBase {
     }
 
     private String getExtraDescription(String oldDescription, AggregateInfoList aggInfoList, LogicalType[] accTypes,
-        LogicalType[] aggValueTypes, Transformation<RowData> inputTransform, String name) {
+        LogicalType[] aggValueTypes, Transformation<RowData> inputTransform) {
         ObjectMapper objectMapper = JacksonMapperFactory.createObjectMapper();
         List<String> inputTypeList = getInputTypes(inputTransform);
 
@@ -187,6 +187,7 @@ public class StreamExecGroupAggregate extends StreamExecAggregateBase {
         }
         aggInfoListMap.put("aggValueTypes", aggValueTypesList);
         aggInfoListMap.put("indexOfCountStar", aggInfoList.getIndexOfCountStar());
+        aggInfoListMap.put("countStarInserted", aggInfoList.countStarInserted());
 
         // distinctInfo List Map
         List<Map<String, Object>> distinctInfos = getDistinctInfos(aggInfoList);
@@ -199,9 +200,6 @@ public class StreamExecGroupAggregate extends StreamExecAggregateBase {
         jsonMap.put("aggInfoList", aggInfoListMap);
         jsonMap.put("generateUpdateBefore", generateUpdateBefore);
         jsonMap.put("distinctInfos", distinctInfos);
-        if (name.contains("$e")) {
-            jsonMap.put("groupingSets", "INVALID");
-        }
         String jsonString = "";
         try {
             jsonString = objectMapper.writeValueAsString(jsonMap);
@@ -402,7 +400,7 @@ public class StreamExecGroupAggregate extends StreamExecAggregateBase {
         transform.setStateKeyType(selector.getProducedType());
         String oldDescription = transform.getDescription();
         transform.setDescription(getExtraDescription(oldDescription, aggInfoList, accTypes, aggValueTypes,
-            inputTransform, transform.getName()));
+            inputTransform));
 
         return transform;
     }

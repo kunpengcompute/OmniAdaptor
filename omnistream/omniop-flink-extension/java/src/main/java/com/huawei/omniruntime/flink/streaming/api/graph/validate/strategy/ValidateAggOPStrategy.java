@@ -113,7 +113,15 @@ public class ValidateAggOPStrategy extends AbstractValidateOperatorStrategy {
             return validateDataTypes(getDataTypes(operatorInfoMap, "inputTypes", "outputTypes"));
         }
 
-        for (Map<String, Object> aggregateCallMap : aggregateCalls) {
+        Set<Integer> distinctAggregateIndexes = new HashSet<>();
+        List<Map<String, Object>> distinctInfos = (List<Map<String, Object>>) operatorInfoMap.get("distinctInfos");
+        if (distinctInfos != null) {
+            for (Map<String, Object> distinctInfo : distinctInfos) {
+                distinctAggregateIndexes.addAll((List<Integer>) distinctInfo.get("aggIndexes"));
+            }
+        }
+        for (int aggregateIndex = 0; aggregateIndex < aggregateCalls.size(); aggregateIndex++) {
+            Map<String, Object> aggregateCallMap = aggregateCalls.get(aggregateIndex);
             String name = aggregateCallMap.get("name").toString();
             // aggCallName like "MAX($1)","AVG($2)","COUNT($1)"
             String functionName = name.substring(0, name.indexOf("("));
@@ -160,7 +168,13 @@ public class ValidateAggOPStrategy extends AbstractValidateOperatorStrategy {
                 int argIndex = argIndexes.get(0);
                 String argType = stripNotNull(inputTypeList.get(argIndex));
                 List<String> supportDataTypes = SUPPORT_AGG_FUNCTION_DATATYPE.get(functionName);
-                if (!supportDataTypes.contains(argType)) {
+                boolean varcharDistinctCount = distinctAggregateIndexes.contains(aggregateIndex)
+                        && "COUNT".equals(functionName) && "VARCHAR".equals(normalizeDataType(argType));
+                if (varcharDistinctCount && !"false".equals(String.valueOf(aggregateCallMap.get("consumeRetraction")))) {
+                    LOG.info("VARCHAR COUNT DISTINCT does not support retract input.");
+                    return false;
+                }
+                if (!varcharDistinctCount && !supportDataTypes.contains(argType)) {
                     LOG.info("The aggregate data type {} is not supported in aggregate function {}.",
                             argType, functionName);
                     return false;

@@ -187,6 +187,7 @@ public class StreamExecGroupAggregate extends StreamExecAggregateBase {
         }
         aggInfoListMap.put("aggValueTypes", aggValueTypesList);
         aggInfoListMap.put("indexOfCountStar", aggInfoList.getIndexOfCountStar());
+        aggInfoListMap.put("countStarInserted", aggInfoList.countStarInserted());
 
         // distinctInfo List Map
         List<Map<String, Object>> distinctInfos = getDistinctInfos(aggInfoList);

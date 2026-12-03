@@ -200,14 +200,14 @@ class ValidateIntervalJoinOPStrategyTest {
     }
 
     // ---------------------------------------------------------------------
-    // Equi keys: shared validateJoinKeyType policy {INT, BIGINT, VARCHAR}.
+    // Equi keys: shared validateJoinKeyType policy {INTEGER, BIGINT, VARCHAR}.
     // ---------------------------------------------------------------------
 
     @Test
-    @DisplayName("equi keys are limited to INT, BIGINT and VARCHAR")
+    @DisplayName("equi keys are limited to INTEGER, BIGINT and VARCHAR")
     void testEquiKeyTypes() {
         for (String keyType : Arrays.asList(
-                "INT",
+                "INTEGER",
                 "BIGINT",
                 "BIGINT NOT NULL",
                 "VARCHAR(9)",
@@ -219,7 +219,7 @@ class ValidateIntervalJoinOPStrategyTest {
         }
 
         for (String keyType : Arrays.asList(
-                "INTEGER",
+                "INT",
                 "STRING",
                 "CHAR",
                 "CHAR(1)",

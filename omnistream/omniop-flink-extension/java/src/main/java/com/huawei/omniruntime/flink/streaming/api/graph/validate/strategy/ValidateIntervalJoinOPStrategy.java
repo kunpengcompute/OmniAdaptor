@@ -51,14 +51,20 @@ public class ValidateIntervalJoinOPStrategy extends AbstractValidateOperatorStra
     @Override
     public boolean executeValidateOperator(Map<String, Object> operatorInfoMap) {
         Object operatorMarker = operatorInfoMap.get("operator");
-        if (!"RowTimeIntervalJoin".equals(operatorMarker)) {
-            LOG.warn("IntervalJoin operator marker is not RowTimeIntervalJoin: {}", operatorMarker);
+        boolean isProcTime = "ProcTimeIntervalJoin".equals(operatorMarker);
+        if (!isProcTime && !"RowTimeIntervalJoin".equals(operatorMarker)) {
+            LOG.warn(
+                    "IntervalJoin operator marker is neither RowTimeIntervalJoin nor ProcTimeIntervalJoin: {}",
+                    operatorMarker);
             return false;
         }
 
         Object isEventTime = operatorInfoMap.get("isEventTime");
-        if (!(isEventTime instanceof Boolean) || !((Boolean) isEventTime)) {
-            LOG.warn("IntervalJoin only supports event time");
+        if (!(isEventTime instanceof Boolean) || ((Boolean) isEventTime) == isProcTime) {
+            LOG.warn(
+                    "IntervalJoin isEventTime does not match operator marker: marker={}, isEventTime={}",
+                    operatorMarker,
+                    isEventTime);
             return false;
         }
 
@@ -72,8 +78,8 @@ public class ValidateIntervalJoinOPStrategy extends AbstractValidateOperatorStra
         List<Integer> rightJoinKey = (List<Integer>) operatorInfoMap.get("rightJoinKey");
         List<String> leftInputTypes = (List<String>) operatorInfoMap.get("leftInputTypes");
         List<String> rightInputTypes = (List<String>) operatorInfoMap.get("rightInputTypes");
-        Integer leftTimeIndex = getInteger(operatorInfoMap.get("leftTimeIndex"));
-        Integer rightTimeIndex = getInteger(operatorInfoMap.get("rightTimeIndex"));
+        Integer leftTimeIndex = isProcTime ? -1 : getInteger(operatorInfoMap.get("leftTimeIndex"));
+        Integer rightTimeIndex = isProcTime ? -1 : getInteger(operatorInfoMap.get("rightTimeIndex"));
         Long leftLowerBound = getLong(operatorInfoMap.get("leftLowerBound"));
         Long leftUpperBound = getLong(operatorInfoMap.get("leftUpperBound"));
 
@@ -87,7 +93,7 @@ public class ValidateIntervalJoinOPStrategy extends AbstractValidateOperatorStra
             LOG.warn("IntervalJoin input types are missing or empty");
             return false;
         }
-        if (leftTimeIndex == null || rightTimeIndex == null
+        if ((!isProcTime && (leftTimeIndex == null || rightTimeIndex == null))
                 || leftLowerBound == null || leftUpperBound == null) {
             LOG.warn("IntervalJoin time index or window bounds are missing");
             return false;
@@ -99,17 +105,24 @@ public class ValidateIntervalJoinOPStrategy extends AbstractValidateOperatorStra
             LOG.warn("IntervalJoin negative window size is not supported natively");
             return false;
         }
-        if (leftTimeIndex < 0 || leftTimeIndex >= leftInputTypes.size()
-                || rightTimeIndex < 0 || rightTimeIndex >= rightInputTypes.size()) {
-            LOG.warn("IntervalJoin time index is out of range");
-            return false;
-        }
-        // Flink rowtime is always TIMESTAMP(p)/TIMESTAMP_LTZ(p) with p in [0, 3]. BIGINT can never
-        // be produced as a Flink rowtime attribute, so it must not be accepted as a time column.
-        if (!isSupportTimeType(leftInputTypes.get(leftTimeIndex))
-                || !isSupportTimeType(rightInputTypes.get(rightTimeIndex))) {
-            LOG.warn("IntervalJoin time column type is not supported");
-            return false;
+        if (isProcTime) {
+            // Processing-time interval join uses the system clock, not a row time column.
+            leftTimeIndex = -1;
+            rightTimeIndex = -1;
+        } else {
+            if (leftTimeIndex < 0 || leftTimeIndex >= leftInputTypes.size()
+                    || rightTimeIndex < 0 || rightTimeIndex >= rightInputTypes.size()) {
+                LOG.warn("IntervalJoin time index is out of range");
+                return false;
+            }
+            // Flink rowtime is always TIMESTAMP(p)/TIMESTAMP_LTZ(p) with p in [0, 3]. BIGINT can
+            // never be produced as a Flink rowtime attribute, so it must not be accepted as a
+            // time column.
+            if (!isSupportTimeType(leftInputTypes.get(leftTimeIndex))
+                    || !isSupportTimeType(rightInputTypes.get(rightTimeIndex))) {
+                LOG.warn("IntervalJoin time column type is not supported");
+                return false;
+            }
         }
 
         // Equi join keys use the same shared key-type policy as WindowJoin (validateJoinKeyType).

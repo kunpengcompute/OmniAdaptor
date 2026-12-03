@@ -143,10 +143,9 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
-                <version>3.8.0</version>
+                <version>3.13.0</version>
                 <configuration>
-                    <source>${maven.compiler.version}</source>
-                    <target>${maven.compiler.version}</target>
+                    <release>${maven.compiler.release}</release>
                     <useIncrementalCompilation>false</useIncrementalCompilation>
                     <compilerArgs>
                         <arg>-Xpkginfo:always</arg>
@@ -154,12 +153,47 @@
                         <arg>${project.build.directory}/headers</arg>
                     </compilerArgs>
                 </configuration>
+                <executions>
+                    <execution>
+                        <id>default-compile</id>
+                        <configuration>
+                            <compilerArgs combine.children="append">
+                                <arg>-classpath</arg>
+                                <arg>${java8.compile.classpath}</arg>
+                            </compilerArgs>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-antrun-plugin</artifactId>
                 <version>3.1.0</version>
                 <executions>
+                    <execution>
+                        <id>prepare-java8-unsafe-api</id>
+                        <phase>generate-sources</phase>
+                        <goals>
+                            <goal>run</goal>
+                        </goals>
+                        <configuration>
+                            <exportAntProperties>true</exportAntProperties>
+                            <target>
+                                <!-- Java 8 release mode omits Unsafe; copy only its build-JDK resource for compilation. -->
+                                <delete dir="${project.build.directory}/jdk-unsafe-api"/>
+                                <copy tofile="${project.build.directory}/jdk-unsafe-api/classes/sun/misc/Unsafe.class"
+                                      overwrite="true">
+                                    <javaresource name="sun/misc/Unsafe.class"/>
+                                </copy>
+                                <pathconvert property="java8.compile.classpath">
+                                    <path>
+                                        <pathelement location="${project.build.directory}/jdk-unsafe-api/classes"/>
+                                        <path refid="maven.compile.classpath"/>
+                                    </path>
+                                </pathconvert>
+                            </target>
+                        </configuration>
+                    </execution>
                     <execution>
                         <id>read-omni-stream-version</id>
                         <phase>initialize</phase>

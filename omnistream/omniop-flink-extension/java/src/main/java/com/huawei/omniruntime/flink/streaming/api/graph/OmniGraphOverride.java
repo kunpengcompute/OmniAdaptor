@@ -65,6 +65,7 @@ import org.apache.flink.table.types.logical.LogicalTypeRoot;
 import org.apache.flink.table.types.logical.MapType;
 import org.apache.flink.table.types.logical.MultisetType;
 import org.apache.flink.table.types.logical.RowType;
+import org.apache.flink.table.types.logical.TimeType;
 import org.apache.flink.table.types.logical.TimestampType;
 import org.apache.flink.table.types.logical.VarCharType;
 import org.apache.flink.util.CollectionUtil;
@@ -107,7 +108,11 @@ public final class OmniGraphOverride {
             LogicalTypeRoot.CHAR,
             LogicalTypeRoot.DECIMAL,
             LogicalTypeRoot.DOUBLE,
-            LogicalTypeRoot.FLOAT);
+            LogicalTypeRoot.FLOAT,
+            LogicalTypeRoot.DATE,
+            LogicalTypeRoot.TIME_WITHOUT_TIME_ZONE,
+            LogicalTypeRoot.BINARY,
+            LogicalTypeRoot.VARBINARY);
 
     // pattern to extract substring till the first "(" like   "Calc(..."   flink 1.14
     private static final Pattern OPERATOR_NAME_REGEX = Pattern.compile("^\\s*(.*?)[\\[(]");
@@ -1138,7 +1143,7 @@ public final class OmniGraphOverride {
         } else if (isSink(operatorName)) {
             return validateSink(operatorName, operatorDescription, operatorFactory);
         } else if (isConstraintEnforcer(operatorName)) {
-            return validateConstraintEnforcer();
+            return validateConstraintEnforcer(operatorFactory);
         } else if (isStreamRecordTimestampInserter(operatorName)) {
             return validateStreamRecordTimestampInserter();
         } else if (operatorName.contains(": Committer")) {
@@ -1168,7 +1173,15 @@ public final class OmniGraphOverride {
         }
     }
 
-    private static boolean validateConstraintEnforcer() {
+    private static boolean validateConstraintEnforcer(StreamOperatorFactory<?> operatorFactory) {
+        if (jobHasCsvFileSink && operatorFactory instanceof SimpleOperatorFactory) {
+            StreamOperator<?> operator = ((SimpleOperatorFactory<?>) operatorFactory).getOperator();
+            int[] binaryFields = ReflectionUtils.retrievePrivateField(operator, "binaryFieldIndices");
+            if (binaryFields != null && binaryFields.length > 0) {
+                LOG.info("CSV file sink falls back to stock Flink for binary length constraints");
+                return false;
+            }
+        }
         return isConstraintEnforcerSupportNative;
     }
 
@@ -1428,6 +1441,11 @@ public final class OmniGraphOverride {
                     return false;
                 }
                 continue;
+            }
+            if (type.getTypeRoot() == LogicalTypeRoot.TIME_WITHOUT_TIME_ZONE
+                    && ((TimeType) type).getPrecision() != 0) {
+                LOG.info("CSV file sink {} falls back to stock Flink: only TIME(0) is supported", operatorName);
+                return false;
             }
             if (!NATIVE_CSV_ROW_TYPES.contains(type.getTypeRoot())) {
                 LOG.info("CSV file sink {} falls back to stock Flink: logical type {} is not supported by "

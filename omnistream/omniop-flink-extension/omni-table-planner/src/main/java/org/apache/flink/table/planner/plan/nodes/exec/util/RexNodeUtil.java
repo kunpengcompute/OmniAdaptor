@@ -37,6 +37,8 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedList;
@@ -1389,80 +1391,120 @@ public class RexNodeUtil {
         return jsonMap;
     }
 
+    @FunctionalInterface
+    private interface CastHandler {
+        // Null means the specialized rule does not apply to this width or precision.
+        Map<String, Object> apply(RexCall cast, RexNode input, Map<String, Object> json);
+    }
+
+    private static final Map<SqlTypeName, Map<SqlTypeName, CastHandler>> CAST_HANDLERS = buildCastHandlers();
+
+    private static Map<SqlTypeName, Map<SqlTypeName, CastHandler>> buildCastHandlers() {
+        Map<SqlTypeName, Map<SqlTypeName, CastHandler>> handlers = new EnumMap<>(SqlTypeName.class);
+        for (SqlTypeName source : SqlTypeName.values()) {
+            Map<SqlTypeName, CastHandler> targets = new EnumMap<>(SqlTypeName.class);
+            targets.put(SqlTypeName.BINARY, RexNodeUtil::handleBinaryCast);
+            targets.put(SqlTypeName.VARBINARY, RexNodeUtil::handleBinaryCast);
+            handlers.put(source, targets);
+        }
+
+        handlers.get(SqlTypeName.DATE).put(SqlTypeName.TIMESTAMP, (cast, input, json) -> buildDateToTimestamp(input));
+        handlers.get(SqlTypeName.CHAR).put(SqlTypeName.TIMESTAMP, RexNodeUtil::handleStringToTimestampCast);
+        handlers.get(SqlTypeName.VARCHAR).put(SqlTypeName.TIMESTAMP, RexNodeUtil::handleStringToTimestampCast);
+        handlers.get(SqlTypeName.DATE).put(SqlTypeName.VARCHAR,
+                (cast, input, json) -> handleFormattedCast(cast, input, json, "flink_date_to_string"));
+        handlers.get(SqlTypeName.TIME).put(SqlTypeName.VARCHAR,
+                (cast, input, json) -> input.getType().getPrecision() == 0
+                        ? handleFormattedCast(cast, input, json, "flink_time_to_string") : null);
+        handlers.get(SqlTypeName.DECIMAL).put(SqlTypeName.VARCHAR,
+                (cast, input, json) -> handleFormattedCast(cast, input, json, "flink_decimal_to_string",
+                        buildIntLiteral(input.getType().getScale())));
+        handlers.get(SqlTypeName.TIMESTAMP).put(SqlTypeName.VARCHAR,
+                (cast, input, json) -> hasSupportedTimestampPrecision(input)
+                        ? handleFormattedCast(cast, input, json, "flink_timestamp_to_string",
+                                buildIntLiteral(input.getType().getPrecision())) : null);
+        return handlers;
+    }
+
     private static Map<String, Object> handleCast(RexCall rexCall, List<RexNode> operands,
             Map<String, Object> jsonMap, SpecialExprType specialType) {
-        // CAST(date AS TIMESTAMP) 是 DATE→TIMESTAMP 提升（epoch 天 → epoch 毫秒）。
-        // 路由到专用提升 kernel，而非通用 cast 路径——通用路径没有 DATE 到 TIMESTAMP 的
-        // 单位换算，会把天数当作毫秒处理。
-        if (needsDateToTimestampPromotion(operands.get(0), rexCall)) {
-            return buildDateToTimestamp(operands.get(0));
+        RexNode input = operands.get(0);
+        SqlTypeName source = input.getType().getSqlTypeName();
+        SqlTypeName target = rexCall.getType().getSqlTypeName();
+
+        CastHandler handler = CAST_HANDLERS.get(source).get(target);
+        if (handler != null) {
+            Map<String, Object> specialized = handler.apply(rexCall, input, jsonMap);
+            if (specialized != null) {
+                return specialized;
+            }
+        }
+
+        Map<String, Object> child = buildJsonMap(input);
+        if (source == target && (target != SqlTypeName.DECIMAL
+                || rexCall.getType().getScale() == input.getType().getScale())) {
+            return child;
         }
         jsonMap.put("exprType", "FUNCTION");
-        Map<String, Object> childMap = buildJsonMap(operands.get(0));
-        SqlTypeName currentTypeName = rexCall.getType().getSqlTypeName();
-        RelDataType childType = operands.get(0).getType();
-        SqlTypeName childTypeName = childType.getSqlTypeName();
-        boolean isTimeWithoutFraction = childTypeName == SqlTypeName.TIME && childType.getPrecision() == 0;
-        boolean isSupportedTimestamp =
-                childTypeName == SqlTypeName.TIMESTAMP && hasSupportedTimestampPrecision(operands.get(0));
-        if (currentTypeName == SqlTypeName.VARCHAR
-                && (childTypeName == SqlTypeName.DECIMAL || childTypeName == SqlTypeName.DATE
-                    || isTimeWithoutFraction || isSupportedTimestamp)) {
-            setDataType(rexCall, jsonMap, "returnType");
-            List<Map<String, Object>> arguments = new ArrayList<>();
-            arguments.add(childMap);
-            if (childTypeName == SqlTypeName.DATE) {
-                jsonMap.put("function_name", "flink_date_to_string");
-            } else if (childTypeName == SqlTypeName.TIME) {
-                jsonMap.put("function_name", "flink_time_to_string");
-            } else if (childTypeName == SqlTypeName.DECIMAL) {
-                jsonMap.put("function_name", "flink_decimal_to_string");
-                arguments.add(buildIntLiteral(childType.getScale()));
-            } else {
-                jsonMap.put("function_name", "flink_timestamp_to_string");
-                arguments.add(buildIntLiteral(childType.getPrecision()));
-            }
-            jsonMap.put("arguments", arguments);
-            int targetLength = rexCall.getType().getPrecision();
-            if (targetLength > 0 && targetLength < VarCharType.MAX_LENGTH) {
-                Map<String, Object> formatted = new LinkedHashMap<>(jsonMap);
-                formatted.put("width", VarCharType.MAX_LENGTH);
-                jsonMap.put("function_name", "flink_substr");
-                jsonMap.put("arguments", Arrays.asList(formatted, buildIntLiteral(1), buildIntLiteral(targetLength)));
-            }
-            return jsonMap;
-        }
-        boolean decimalSameScale = currentTypeName == SqlTypeName.DECIMAL
-                && childTypeName == SqlTypeName.DECIMAL
-                && rexCall.getType().getScale() == operands.get(0).getType().getScale();
-        boolean nonDecimalSameType = currentTypeName != SqlTypeName.DECIMAL
-                && childTypeName != SqlTypeName.DECIMAL
-                && currentTypeName == childTypeName;
-        if (nonDecimalSameType || decimalSameScale) {
-            return childMap;
-        }
-        setDataType(rexCall,jsonMap, "returnType");
-        // CAST(VARCHAR/CHAR AS TIMESTAMP): use flink_to_timestamp to parse the string.
-        // flink_to_timestamp returns OMNI_LONG (type id 2), not OMNI_TIMESTAMP: OmniStream
-        // does not parse microseconds, so DATE/TIMESTAMP cross the operator boundary as
-        // OMNI_INT/OMNI_LONG. The returnType must match the operator-side registration,
-        // otherwise the signature lookup misses and the whole expression falls back.
-        if ((currentTypeName == SqlTypeName.TIMESTAMP)
-                && (childTypeName == SqlTypeName.VARCHAR || childTypeName == SqlTypeName.CHAR)) {
-            jsonMap.put("returnType", 2);
-            jsonMap.put("function_name", "flink_to_timestamp");
-            jsonMap.put("expr", childMap);
-            List<Map<String, Object>> castArgList2 = new ArrayList<>();
-            castArgList2.add(buildJsonMap(operands.get(0)));
-            jsonMap.put("arguments", castArgList2);
-            return jsonMap;
-        }
+        setDataType(rexCall, jsonMap, "returnType");
         jsonMap.put("function_name", specialType.name());
-        jsonMap.put("expr", childMap);
-        List<Map<String, Object>> castArgList = new ArrayList<>();
-        castArgList.add(buildJsonMap(operands.get(0)));
-        jsonMap.put("arguments", castArgList);
+        jsonMap.put("expr", child);
+        jsonMap.put("arguments", Collections.singletonList(child));
         return jsonMap;
+    }
+
+    private static Map<String, Object> handleBinaryCast(RexCall cast, RexNode input, Map<String, Object> json) {
+        int length = cast.getType().getPrecision();
+        boolean fixedBinary = cast.getType().getSqlTypeName() == SqlTypeName.BINARY;
+        SqlTypeName source = input.getType().getSqlTypeName();
+        boolean binaryInput = source == SqlTypeName.BINARY || source == SqlTypeName.VARBINARY;
+        if (length < 0 || length == Integer.MAX_VALUE
+                || (!fixedBinary && binaryInput && input.getType().getPrecision() <= length)) {
+            return null;
+        }
+        if (!binaryInput && source != SqlTypeName.CHAR && source != SqlTypeName.VARCHAR) {
+            return invalidExpression();
+        }
+        json.put("exprType", "FUNCTION");
+        setDataType(cast, json, "returnType");
+        json.put("function_name", "flink_binary_cast");
+        json.put("arguments", Arrays.asList(buildJsonMap(input), buildIntLiteral(length),
+                buildIntLiteral(fixedBinary ? 1 : 0)));
+        return json;
+    }
+
+    private static Map<String, Object> handleStringToTimestampCast(
+            RexCall cast, RexNode input, Map<String, Object> json) {
+        Map<String, Object> child = buildJsonMap(input);
+        json.put("exprType", "FUNCTION");
+        setDataType(cast, json, "returnType");
+        // flink_to_timestamp returns epoch milliseconds as OMNI_LONG, matching OmniStream's TIMESTAMP representation.
+        json.put("returnType", RexTypeToIdMap.get("BIGINT"));
+        json.put("function_name", "flink_to_timestamp");
+        json.put("expr", child);
+        json.put("arguments", Collections.singletonList(child));
+        return json;
+    }
+
+    @SafeVarargs
+    private static Map<String, Object> handleFormattedCast(RexCall cast, RexNode input, Map<String, Object> json,
+            String function, Map<String, Object>... extraArguments) {
+        json.put("exprType", "FUNCTION");
+        setDataType(cast, json, "returnType");
+        List<Map<String, Object>> arguments = new ArrayList<>();
+        arguments.add(buildJsonMap(input));
+        Collections.addAll(arguments, extraArguments);
+        json.put("function_name", function);
+        json.put("arguments", arguments);
+
+        int length = cast.getType().getPrecision();
+        if (length > 0 && length < VarCharType.MAX_LENGTH) {
+            Map<String, Object> formatted = new LinkedHashMap<>(json);
+            formatted.put("width", VarCharType.MAX_LENGTH);
+            json.put("function_name", "flink_substr");
+            json.put("arguments", Arrays.asList(formatted, buildIntLiteral(1), buildIntLiteral(length)));
+        }
+        return json;
     }
 
     private static Map<String, Object> handleDecode(RexCall rexCall, List<RexNode> operands,

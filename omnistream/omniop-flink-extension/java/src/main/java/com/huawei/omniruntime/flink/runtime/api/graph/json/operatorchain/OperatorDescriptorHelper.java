@@ -810,38 +810,27 @@ public class OperatorDescriptorHelper {
      *     （OmniGraphOverride 的 csvSinkRowTypeAllowed 用同一映射提前回退）。
      */
     public static String nativeInputTypeName(LogicalType type) {
-        if (type instanceof BigIntType) {
-            return "BIGINT";
+        switch (type.getTypeRoot()) {
+            case BIGINT:
+            case INTEGER:
+            case BOOLEAN:
+            case DOUBLE:
+            case FLOAT:
+            case VARCHAR:
+            case CHAR:
+            case DATE:
+            case TIME_WITHOUT_TIME_ZONE:
+            case TIMESTAMP_WITHOUT_TIME_ZONE:
+            case TIMESTAMP_WITH_LOCAL_TIME_ZONE:
+            case BINARY:
+            case VARBINARY:
+                return type.getTypeRoot().name();
+            case DECIMAL:
+                DecimalType decimalType = (DecimalType) type;
+                return "DECIMAL(" + decimalType.getPrecision() + "," + decimalType.getScale() + ")";
+            default:
+                return null;
         }
-        if (type instanceof IntType) {
-            return "INTEGER";
-        }
-        if (type instanceof BooleanType) {
-            return "BOOLEAN";
-        }
-        if (type instanceof DoubleType) {
-            return "DOUBLE";
-        }
-        if (type instanceof FloatType) {
-            return "FLOAT";
-        }
-        if (type instanceof VarCharType) {
-            return "VARCHAR";
-        }
-        if (type instanceof CharType) {
-            return "CHAR";
-        }
-        if (type instanceof DecimalType) {
-            DecimalType decimalType = (DecimalType) type;
-            return "DECIMAL(" + decimalType.getPrecision() + "," + decimalType.getScale() + ")";
-        }
-        if (type instanceof TimestampType) {
-            return "TIMESTAMP_WITHOUT_TIME_ZONE";
-        }
-        if (type instanceof LocalZonedTimestampType) {
-            return "TIMESTAMP_WITH_LOCAL_TIME_ZONE";
-        }
-        return null;
     }
 
     private static JSONObject rewriteToOmniDatatypes(String description) {

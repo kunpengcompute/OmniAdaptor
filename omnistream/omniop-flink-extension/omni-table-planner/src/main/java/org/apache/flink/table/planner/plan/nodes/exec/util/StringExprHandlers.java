@@ -12,6 +12,7 @@
 package org.apache.flink.table.planner.plan.nodes.exec.util;
 
 import org.apache.calcite.rex.RexCall;
+import org.apache.calcite.rex.RexLiteral;
 import org.apache.calcite.rex.RexNode;
 import org.apache.calcite.sql.type.SqlTypeName;
 import org.apache.flink.table.planner.plan.nodes.exec.util.RexNodeUtil.SpecialExprType;
@@ -49,6 +50,13 @@ final class StringExprHandlers {
         RexNodeUtil.specialOperatorMap.put("CONCAT", SpecialExprType.CONCAT);
         RexNodeUtil.specialOperatorMap.put("CONCAT_WS", SpecialExprType.CONCAT_WS);
         RexNodeUtil.specialOperatorMap.put("REPLACE", SpecialExprType.REPLACE);
+        RexNodeUtil.specialOperatorMap.put("MD5", SpecialExprType.MD5);
+        RexNodeUtil.specialOperatorMap.put("SHA1", SpecialExprType.SHA1);
+        RexNodeUtil.specialOperatorMap.put("SHA224", SpecialExprType.SHA224);
+        RexNodeUtil.specialOperatorMap.put("SHA256", SpecialExprType.SHA256);
+        RexNodeUtil.specialOperatorMap.put("SHA384", SpecialExprType.SHA384);
+        RexNodeUtil.specialOperatorMap.put("SHA512", SpecialExprType.SHA512);
+        RexNodeUtil.specialOperatorMap.put("SHA2", SpecialExprType.SHA2);
         RexNodeUtil.specialOperatorMap.put("SUBSTRING", SpecialExprType.SUBSTR);
         RexNodeUtil.specialOperatorMap.put("SUBSTR", SpecialExprType.SUBSTR);
         RexNodeUtil.specialOperatorMap.put("INSTR", SpecialExprType.INSTR);
@@ -89,6 +97,13 @@ final class StringExprHandlers {
         //   LPAD/RPAD: Flink returns NULL for a negative length or empty pad string
         //              (Spark lpad/rpad return '').
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.REPLACE, "flink_replace");
+        RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.MD5, "flink_md5");
+        RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.SHA1, "flink_sha1");
+        RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.SHA224, "flink_sha224");
+        RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.SHA256, "flink_sha256");
+        RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.SHA384, "flink_sha384");
+        RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.SHA512, "flink_sha512");
+        RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.SHA2, "flink_sha2");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.SUBSTR, "flink_substr");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.INSTR, "instr");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.RPAD, "flink_rpad");
@@ -122,6 +137,13 @@ final class StringExprHandlers {
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.CONCAT, RexNodeUtil::handleSimpleFunction);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.CONCAT_WS, RexNodeUtil::handleSimpleFunction);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.REPLACE, RexNodeUtil::handleSimpleFunction);
+        RexNodeUtil.specialHandlerMap.put(SpecialExprType.MD5, RexNodeUtil::handleSimpleFunction);
+        RexNodeUtil.specialHandlerMap.put(SpecialExprType.SHA1, RexNodeUtil::handleSimpleFunction);
+        RexNodeUtil.specialHandlerMap.put(SpecialExprType.SHA224, RexNodeUtil::handleSimpleFunction);
+        RexNodeUtil.specialHandlerMap.put(SpecialExprType.SHA256, RexNodeUtil::handleSimpleFunction);
+        RexNodeUtil.specialHandlerMap.put(SpecialExprType.SHA384, RexNodeUtil::handleSimpleFunction);
+        RexNodeUtil.specialHandlerMap.put(SpecialExprType.SHA512, RexNodeUtil::handleSimpleFunction);
+        RexNodeUtil.specialHandlerMap.put(SpecialExprType.SHA2, StringExprHandlers::handleSha2);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.SUBSTR, RexNodeUtil::handleSimpleFunction);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.INSTR, RexNodeUtil::handleSimpleFunction);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.RPAD, RexNodeUtil::handleSimpleFunction);
@@ -145,6 +167,31 @@ final class StringExprHandlers {
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.LOCATE, StringExprHandlers::handleLocate);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.REVERSE, RexNodeUtil::handleSimpleFunction);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.CHR, RexNodeUtil::handleSimpleFunction);
+    }
+
+    private static Map<String, Object> handleSha2(RexCall rexCall, List<RexNode> operands,
+            Map<String, Object> jsonMap, SpecialExprType specialType) {
+        if (operands.get(1) instanceof RexLiteral) {
+            RexLiteral length = (RexLiteral) operands.get(1);
+            if (!length.isNull() && !isSupportedSha2Length(length.getValueAs(Long.class))) {
+                // Flink checks invalid literal lengths during generated operator initialization.
+                jsonMap.put("exprType", "INVALID");
+                return jsonMap;
+            }
+        }
+        jsonMap.put("exprType", "FUNCTION");
+        RexNodeUtil.setDataType(rexCall, jsonMap, "returnType");
+        jsonMap.put("function_name", RexNodeUtil.simpleFunctionNameMap.get(specialType));
+        List<Map<String, Object>> arguments = new ArrayList<>(operands.size());
+        for (RexNode operand : operands) {
+            arguments.add(RexNodeUtil.buildJsonMap(operand));
+        }
+        jsonMap.put("arguments", arguments);
+        return jsonMap;
+    }
+
+    private static boolean isSupportedSha2Length(long length) {
+        return length == 224 || length == 256 || length == 384 || length == 512;
     }
 
     static Map<String, Object> handleRegexpExtract(RexCall rexCall, List<RexNode> operands,

@@ -48,7 +48,7 @@ public class ValidateAggOPStrategy extends AbstractValidateOperatorStrategy {
     static {
         SUPPORT_AGG_FUNCTION_DATATYPE.put("MAX", Arrays.asList("INTEGER", "BIGINT", "VARCHAR(2147483647)"));
         SUPPORT_AGG_FUNCTION_DATATYPE.put("AVG", Arrays.asList("INTEGER", "BIGINT"));
-        SUPPORT_AGG_FUNCTION_DATATYPE.put("COUNT", Arrays.asList("BIGINT", "VARCHAR(2147483647)"));
+        SUPPORT_AGG_FUNCTION_DATATYPE.put("COUNT", Arrays.asList("INTEGER", "BIGINT", "VARCHAR(2147483647)"));
         SUPPORT_AGG_FUNCTION_DATATYPE.put("MIN", Arrays.asList("INTEGER", "BIGINT", "VARCHAR(2147483647)"));
         SUPPORT_AGG_FUNCTION_DATATYPE.put("SUM", Arrays.asList("INTEGER", "BIGINT"));
         SUPPORT_AGG_FUNCTION_DATATYPE.put("SUM0", Collections.singletonList("BIGINT"));

@@ -626,13 +626,13 @@
   {"func_name": "GROUPING_ID", "is_support_func": false},
 
 
-  {"func_name": "MD5", "is_support_func": false},
-  {"func_name": "SHA1", "is_support_func": false},
-  {"func_name": "SHA224", "is_support_func": false},
-  {"func_name": "SHA256", "is_support_func": false},
-  {"func_name": "SHA384", "is_support_func": false},
-  {"func_name": "SHA512", "is_support_func": false},
-  {"func_name": "SHA2", "is_support_func": false},
+  {"func_name": "MD5", "is_support_func": true, "is_supported_type": ["STRING", "VARCHAR", "CHAR"]},
+  {"func_name": "SHA1", "is_support_func": true, "is_supported_type": ["STRING", "VARCHAR", "CHAR"]},
+  {"func_name": "SHA224", "is_support_func": true, "is_supported_type": ["STRING", "VARCHAR", "CHAR"]},
+  {"func_name": "SHA256", "is_support_func": true, "is_supported_type": ["STRING", "VARCHAR", "CHAR"]},
+  {"func_name": "SHA384", "is_support_func": true, "is_supported_type": ["STRING", "VARCHAR", "CHAR"]},
+  {"func_name": "SHA512", "is_support_func": true, "is_supported_type": ["STRING", "VARCHAR", "CHAR"]},
+  {"func_name": "SHA2", "is_support_func": true, "is_supported_type": ["STRING", "VARCHAR", "CHAR"]},
 
 
   {"func_name": "COUNT", "is_support_func": true,

@@ -1168,11 +1168,52 @@ public final class OmniGraphOverride {
                 LOG.info("The operator description is not valid JSON: {}", operatorDescription);
                 return false;
             }
+            if (hasRetractingMinMax(jsonMap)) {
+                LOG.info("{} falls back to Flink because native MIN/MAX does not support retraction.", operatorName);
+                return false;
+            }
 
             AbstractValidateOperatorStrategy validateStrategy =
                     ValidateOperatorStrategyFactory.getStrategy(opSimpleName);
             return validateStrategy.executeValidateOperator(jsonMap);
         }
+    }
+
+    static boolean hasRetractingMinMax(Map<String, Object> operatorInfo) {
+        Object aggInfo = operatorInfo.get("aggInfoList");
+        if (!(aggInfo instanceof Map)) {
+            return false;
+        }
+        Map<?, ?> aggInfoList = (Map<?, ?>) aggInfo;
+        // Two-phase aggregates can describe the local and global calls separately.
+        for (String key : Arrays.asList("aggregateCalls", "localAggregateCalls", "globalAggregateCalls")) {
+            Object calls = aggInfoList.get(key);
+            if (!(calls instanceof List)) {
+                continue;
+            }
+            for (Object call : (List<?>) calls) {
+                if (!(call instanceof Map)) {
+                    continue;
+                }
+                Map<?, ?> aggregateCall = (Map<?, ?>) call;
+                String implementation = String.valueOf(aggregateCall.get("aggregationFunction"));
+                String implementationName = implementation.substring(implementation.lastIndexOf('.') + 1);
+                if ("MinWithRetractAggFunction".equals(implementationName)
+                        || "MaxWithRetractAggFunction".equals(implementationName)) {
+                    return true;
+                }
+                String name = String.valueOf(aggregateCall.get("name"));
+                int openParen = name.indexOf('(');
+                String function = (openParen < 0 ? name : name.substring(0, openParen))
+                        .replace("$", "").trim().toUpperCase(Locale.ROOT);
+                if ("MIN_RETRACT".equals(function) || "MAX_RETRACT".equals(function)
+                        || (("MIN".equals(function) || "MAX".equals(function))
+                        && Boolean.parseBoolean(String.valueOf(aggregateCall.get("consumeRetraction"))))) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static boolean validateConstraintEnforcer(StreamOperatorFactory<?> operatorFactory) {

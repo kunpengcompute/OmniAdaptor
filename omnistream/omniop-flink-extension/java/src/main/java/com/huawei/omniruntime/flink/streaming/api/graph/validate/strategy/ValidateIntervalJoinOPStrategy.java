@@ -236,14 +236,18 @@ public class ValidateIntervalJoinOPStrategy extends AbstractValidateOperatorStra
 
     private boolean isTimeColumnPosition(
             int listIndex, int column, int leftTimeIndex, int rightTimeIndex, int leftFieldCount) {
+        // A negative index means "this input has no time column" (e.g. processing-time join).
+        // Guard every comparison so a -1 can never alias a real column, in particular the
+        // output position leftFieldCount + (-1) == leftFieldCount - 1.
         if (listIndex == 0) {
-            return column == leftTimeIndex;
+            return leftTimeIndex >= 0 && column == leftTimeIndex;
         }
         if (listIndex == 1) {
-            return column == rightTimeIndex;
+            return rightTimeIndex >= 0 && column == rightTimeIndex;
         }
         if (listIndex == 2) {
-            return column == leftTimeIndex || column == leftFieldCount + rightTimeIndex;
+            return (leftTimeIndex >= 0 && column == leftTimeIndex)
+                    || (rightTimeIndex >= 0 && column == leftFieldCount + rightTimeIndex);
         }
         return false;
     }

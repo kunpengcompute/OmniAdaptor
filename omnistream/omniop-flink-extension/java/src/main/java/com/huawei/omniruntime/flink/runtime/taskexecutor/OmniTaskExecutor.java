@@ -481,37 +481,16 @@ public class OmniTaskExecutor extends TaskExecutor {
     }
 
     private static String serializeRestoreTaskStateSnapshot(TaskStateSnapshot taskStateSnapshot) throws IOException {
-	         // Preserve the complete Flink object graph, including rescaling descriptors.
-	         // The reduced serializer writes NO_RESCALE unconditionally and is only a fallback.
-	         try {
-	             LOG.info("Serialize restore TaskStateSnapshot with JsonHelper to preserve descriptors");
-	             return JsonHelper.toJsonWithAllFields(taskStateSnapshot);
-	         } catch (RuntimeException e) {
-	             LOG.error("JsonHelper failed to serialize TaskStateSnapshot; descriptor persistence is unavailable", e);
-	             throw new IOException("Failed to serialize TaskStateSnapshot with descriptor preservation", e);
-	         }
-	     }
-
- 	     private static boolean containsChannelState(TaskStateSnapshot taskStateSnapshot) {
- 	         if (taskStateSnapshot == null) {
- 	             return false;
- 	         }
- 	         for (Map.Entry<OperatorID, OperatorSubtaskState> entry : taskStateSnapshot.getSubtaskStateMappings()) {
- 	             OperatorSubtaskState operatorSubtaskState = entry.getValue();
- 	             if (operatorSubtaskState == null) {
- 	                 continue;
- 	             }
- 	             if (hasStateObjects(operatorSubtaskState.getInputChannelState())
- 	                 || hasStateObjects(operatorSubtaskState.getResultSubpartitionState())) {
- 	                 return true;
- 	             }
- 	         }
- 	         return false;
- 	     }
-
- 	     private static boolean hasStateObjects(Iterable<?> stateObjects) {
- 	         return stateObjects != null && stateObjects.iterator().hasNext();
- 	     }
+        // Preserve the complete Flink object graph, including rescaling descriptors.
+        // The reduced serializer writes NO_RESCALE unconditionally and is only a fallback.
+        try {
+            LOG.info("Serialize restore TaskStateSnapshot with JsonHelper to preserve descriptors");
+            return JsonHelper.toJsonWithAllFields(taskStateSnapshot);
+        } catch (RuntimeException e) {
+            LOG.error("JsonHelper failed to serialize TaskStateSnapshot; descriptor persistence is unavailable", e);
+            throw new IOException("Failed to serialize TaskStateSnapshot with descriptor preservation", e);
+        }
+    }
 
     private OmniTask getTask(TaskParam taskParam, JobTable.Connection jobManagerConnection,
                              ExecutionAttemptID executionAttemptID,

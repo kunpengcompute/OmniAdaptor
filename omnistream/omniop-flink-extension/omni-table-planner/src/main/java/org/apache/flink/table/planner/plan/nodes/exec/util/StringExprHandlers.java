@@ -115,7 +115,9 @@ final class StringExprHandlers {
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.PARSE_URL, "parse_url");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.LEFT, "left");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.RIGHT, "right");
-        RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.UPPER, "upper");
+        // Flink UPPER/LOWER use JDK Unicode case mapping (e.g. U+00DF -> "SS"), which Spark's
+        // "upper"/"lower" do not. Keep them separate via the "flink_" prefixed natives.
+        RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.UPPER, "flink_upper");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.POSITION, "position");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.INITCAP, "flink_initcap");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.TO_BASE64, "flink_base64");
@@ -255,9 +257,14 @@ final class StringExprHandlers {
             Map<String, Object> jsonMap, SpecialExprType specialType) {
         jsonMap.put("exprType", "FUNCTION");
         RexNodeUtil.setDataType(rexCall, jsonMap, "returnType");
-        jsonMap.put("function_name", "lower");
+        // Mirror handleSimpleFunction: normalize CHAR to VARCHAR so the emitted signature matches
+        // the native flink_lower registration and stays consistent with the UPPER path.
+        RexNodeUtil.normalizeCharToVarchar(jsonMap);
+        jsonMap.put("function_name", "flink_lower");
         List<Map<String, Object>> lowerArgList = new ArrayList<>();
-        lowerArgList.add(RexNodeUtil.buildJsonMap(operands.get(0)));
+        Map<String, Object> lowerArg = RexNodeUtil.buildJsonMap(operands.get(0));
+        RexNodeUtil.normalizeCharToVarchar(lowerArg);
+        lowerArgList.add(lowerArg);
         jsonMap.put("arguments", lowerArgList);
         return jsonMap;
     }

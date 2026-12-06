@@ -94,7 +94,7 @@ final class MathExprHandlers {
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.TRUNCATE, "truncate");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.ABS, "abs");
 
-        RexNodeUtil.specialHandlerMap.put(SpecialExprType.ROUND, RexNodeUtil::handleSimpleFunction);
+        RexNodeUtil.specialHandlerMap.put(SpecialExprType.ROUND, MathExprHandlers::handleRound);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.GREATEST, RexNodeUtil::handleSimpleFunction);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.LEAST, RexNodeUtil::handleSimpleFunction);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.SINH, MathExprHandlers::handleDoubleOrDecimalMath);
@@ -217,6 +217,15 @@ final class MathExprHandlers {
             }
         }
         return result;
+    }
+
+    private static Map<String, Object> handleRound(RexCall rexCall, List<RexNode> operands,
+            Map<String, Object> jsonMap, SpecialExprType specialType) {
+        Map<String, Object> expression = RexNodeUtil.handleSimpleFunction(rexCall, operands, jsonMap, specialType);
+        if (operands.get(0).getType().getSqlTypeName() == SqlTypeName.DOUBLE) {
+            expression.put("function_name", "flink_round_double");
+        }
+        return expression;
     }
 
     private static boolean isDoubleOrDecimalArg(Map<String, Object> argMap) {

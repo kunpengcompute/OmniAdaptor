@@ -146,7 +146,7 @@ public class RexNodeUtil {
         // Map SpecialExprType to the OmniOperatorJIT C++ registered function_name.
         // Used by the generic FUNCTION case that forwards all operands as arguments.
         simpleFunctionNameMap.put(SpecialExprType.EXP, "exp");
-        simpleFunctionNameMap.put(SpecialExprType.LOG2, "log2");
+        simpleFunctionNameMap.put(SpecialExprType.LOG2, "flink_log2");
         simpleFunctionNameMap.put(SpecialExprType.LOG10, "log10");
         simpleFunctionNameMap.put(SpecialExprType.REGEXP, "RLike");
         simpleFunctionNameMap.put(SpecialExprType.SQRT, "sqrt");
@@ -1189,12 +1189,14 @@ public class RexNodeUtil {
             Map<String, Object> node = new LinkedHashMap<>();
             node.put("exprType", "COALESCE");
             setDataType(rexCall, node, "returnType");
-            node.put("value1", buildJsonMap(operands.get(i - 1)));
-            if (nested == null) {
-                node.put("value2", buildJsonMap(operands.get(i)));
-            } else {
-                node.put("value2", nested);
+            Map<String, Object> left = buildJsonMap(operands.get(i - 1));
+            Map<String, Object> right = nested == null ? buildJsonMap(operands.get(i)) : nested;
+            if (rexCall.getType().getSqlTypeName() == SqlTypeName.VARCHAR) {
+                normalizeCharToVarchar(left);
+                normalizeCharToVarchar(right);
             }
+            node.put("value1", left);
+            node.put("value2", right);
             nested = node;
         }
 
@@ -1522,6 +1524,10 @@ public class RexNodeUtil {
 
     private static Map<String, Object> handleRegexpReplace(RexCall rexCall, List<RexNode> operands,
             Map<String, Object> jsonMap, SpecialExprType specialType) {
+        // Dynamic Java patterns can use zero-width matches and constructs with different native semantics.
+        if (!(operands.get(1) instanceof RexLiteral)) {
+            return invalidExpression();
+        }
         jsonMap.put("exprType", "FUNCTION");
         setDataType(rexCall, jsonMap, "returnType");
         jsonMap.put("function_name", "regexp_replace");
@@ -1705,14 +1711,13 @@ public class RexNodeUtil {
     /**
      * Handle LOG function which has two forms:
      * - LOG(n) with 1 argument: natural logarithm, maps to "ln"
-     * - LOG(base, n) with 2 arguments: logarithm with specified base, maps to "log"
+     * - LOG(base, n) with 2 arguments: logarithm with specified base, maps to "flink_log"
      */
     static Map<String, Object> handleLogFunction(RexCall rexCall, List<RexNode> operands,
             Map<String, Object> jsonMap, SpecialExprType specialType) {
         jsonMap.put("exprType", "FUNCTION");
         setDataType(rexCall, jsonMap, "returnType");
-        // 1 arg -> "ln", 2 args -> "log"
-        String functionName = (operands.size() == 1) ? "ln" : "log";
+        String functionName = operands.size() == 1 ? "ln" : "flink_log";
         jsonMap.put("function_name", functionName);
         List<Map<String, Object>> simpleArgList = new ArrayList<>();
         for (int i = 0; i < operands.size(); i++) {

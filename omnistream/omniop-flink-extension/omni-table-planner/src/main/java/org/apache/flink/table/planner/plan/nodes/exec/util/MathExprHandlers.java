@@ -37,6 +37,15 @@ final class MathExprHandlers {
     private MathExprHandlers() {
     }
 
+    private static Map<String, Object> handleSign(RexCall call, List<RexNode> operands,
+            Map<String, Object> json, SpecialExprType type) {
+        Map<String, Object> function = RexNodeUtil.handleSimpleFunction(call, operands, json, type);
+        if (operands.get(0).getType().getSqlTypeName() == SqlTypeName.DOUBLE) {
+            function.put("function_name", "flink_sign");
+        }
+        return function;
+    }
+
     /** Register operator names, native function names and handlers for all math expressions. */
     static void register() {
         RexNodeUtil.specialOperatorMap.put("ROUND", SpecialExprType.ROUND);
@@ -106,7 +115,7 @@ final class MathExprHandlers {
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.ATAN2, MathExprHandlers::handleDoubleOrDecimalMath);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.COSH, MathExprHandlers::handleDoubleOrDecimalMath);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.DEGREES, MathExprHandlers::handleDoubleOrDecimalMath);
-        RexNodeUtil.specialHandlerMap.put(SpecialExprType.SIGN, RexNodeUtil::handleSimpleFunction);
+        RexNodeUtil.specialHandlerMap.put(SpecialExprType.SIGN, MathExprHandlers::handleSign);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.SIN, MathExprHandlers::handleDoubleOrDecimalMath);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.TAN, MathExprHandlers::handleDoubleOrDecimalMath);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.TANH, MathExprHandlers::handleDoubleOrDecimalMath);
@@ -215,6 +224,10 @@ final class MathExprHandlers {
             if (!isDoubleOrDecimalArg(args.get(i))) {
                 args.set(i, castArgToDouble(args.get(i)));
             }
+        }
+        if (specialType == SpecialExprType.ATAN2 && args.stream()
+                .allMatch(arg -> nativeTypeId(arg) == RexNodeUtil.RexTypeToIdMap.get("DOUBLE"))) {
+            result.put("function_name", "flink_atan2");
         }
         return result;
     }

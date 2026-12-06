@@ -892,7 +892,7 @@ public class RexNodeUtil {
 
     /** 构造 INVALID 标记 JSON；规划器据此判定该 RexNode "不被 native 支持"，
      *  回退到 vanilla Flink 算子执行。 */
-    private static Map<String, Object> invalidExpression() {
+    static Map<String, Object> invalidExpression() {
         Map<String, Object> invalidMap = new LinkedHashMap<>();
         invalidMap.put("exprType", OperatorExprType.INVALID.name());
         return invalidMap;
@@ -1413,6 +1413,14 @@ public class RexNodeUtil {
         handlers.get(SqlTypeName.DATE).put(SqlTypeName.TIMESTAMP, (cast, input, json) -> buildDateToTimestamp(input));
         handlers.get(SqlTypeName.CHAR).put(SqlTypeName.TIMESTAMP, RexNodeUtil::handleStringToTimestampCast);
         handlers.get(SqlTypeName.VARCHAR).put(SqlTypeName.TIMESTAMP, RexNodeUtil::handleStringToTimestampCast);
+        handlers.get(SqlTypeName.BOOLEAN).put(SqlTypeName.VARCHAR,
+                (cast, input, json) -> handleFormattedCast(cast, input, json, "flink_boolean_to_string"));
+        handlers.get(SqlTypeName.BOOLEAN).put(SqlTypeName.CHAR,
+                (cast, input, json) -> invalidExpression());
+        handlers.get(SqlTypeName.TIMESTAMP_WITH_LOCAL_TIME_ZONE).put(SqlTypeName.VARCHAR,
+                (cast, input, json) -> invalidExpression());
+        handlers.get(SqlTypeName.TIMESTAMP_WITH_LOCAL_TIME_ZONE).put(SqlTypeName.CHAR,
+                (cast, input, json) -> invalidExpression());
         handlers.get(SqlTypeName.DATE).put(SqlTypeName.VARCHAR,
                 (cast, input, json) -> handleFormattedCast(cast, input, json, "flink_date_to_string"));
         handlers.get(SqlTypeName.TIME).put(SqlTypeName.VARCHAR,
@@ -1626,12 +1634,35 @@ public class RexNodeUtil {
 
     private static Map<String, Object> handleEncode(RexCall rexCall, List<RexNode> operands,
             Map<String, Object> jsonMap, SpecialExprType specialType) {
+        if (!(operands.get(1) instanceof RexLiteral)) {
+            return invalidExpression();
+        }
+        String charset = ((RexLiteral) operands.get(1)).getValueAs(String.class);
+        if (charset == null) {
+            return invalidExpression();
+        }
+        switch (charset.toUpperCase(Locale.ROOT)) {
+            case "US-ASCII":
+            case "ASCII":
+            case "ISO-8859-1":
+            case "LATIN1":
+            case "UTF-8":
+            case "UTF-16BE":
+            case "UTF-16LE":
+            case "UTF-16":
+                break;
+            default:
+                return invalidExpression();
+        }
         jsonMap.put("exprType", "FUNCTION");
         setDataType(rexCall, jsonMap, "returnType");
         jsonMap.put("function_name", "encode");
         List<Map<String, Object>> encodeArgList = new ArrayList<>();
-        encodeArgList.add(buildJsonMap(operands.get(0)));
-        encodeArgList.add(buildJsonMap(operands.get(1)));
+        for (RexNode operand : operands) {
+            Map<String, Object> argument = buildJsonMap(operand);
+            normalizeCharToVarchar(argument);
+            encodeArgList.add(argument);
+        }
         jsonMap.put("arguments", encodeArgList);
         LOG.info("The ENCODE expression is {} ", rexCall.toString());
         return jsonMap;

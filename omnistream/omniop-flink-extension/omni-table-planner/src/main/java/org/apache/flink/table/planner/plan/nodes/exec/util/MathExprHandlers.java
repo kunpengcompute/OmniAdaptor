@@ -34,10 +34,6 @@ import java.util.Map;
 final class MathExprHandlers {
     private static final Logger LOG = LoggerFactory.getLogger(MathExprHandlers.class);
 
-    // Java runtimes differ in where Math.toDegrees rounds its intermediate value.
-    private static final boolean DEGREES_USES_SINGLE_MULTIPLY =
-            Math.toDegrees(0.1) == 0.1 * (180.0 / Math.PI);
-
     private MathExprHandlers() {
     }
 
@@ -94,7 +90,7 @@ final class MathExprHandlers {
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.ATAN, "atan");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.ATAN2, "atan2");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.COSH, "cosh");
-        RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.DEGREES, "degrees");
+        RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.DEGREES, "flink_degrees");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.SIGN, "sign");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.SIN, "sin");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.TAN, "tan");
@@ -228,9 +224,6 @@ final class MathExprHandlers {
             if (!isDoubleOrDecimalArg(args.get(i))) {
                 args.set(i, castArgToDouble(args.get(i)));
             }
-        }
-        if (specialType == SpecialExprType.DEGREES && DEGREES_USES_SINGLE_MULTIPLY) {
-            result.put("function_name", "flink_degrees");
         }
         if (specialType == SpecialExprType.ATAN2 && args.stream()
                 .allMatch(arg -> nativeTypeId(arg) == RexNodeUtil.RexTypeToIdMap.get("DOUBLE"))) {

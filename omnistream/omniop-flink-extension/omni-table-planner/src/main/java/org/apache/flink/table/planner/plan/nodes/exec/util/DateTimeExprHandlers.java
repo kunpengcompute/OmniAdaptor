@@ -308,15 +308,14 @@ final class DateTimeExprHandlers {
             fromUnixTimeFormatArg.put("width", 19);
         }
         fromUnixTimeArgs.add(fromUnixTimeFormatArg);
-        if (operands.get(0).getType().getSqlTypeName() == SqlTypeName.TIMESTAMP_WITH_LOCAL_TIME_ZONE) {
-            Map<String, Object> fromUnixTimeTzArg = new LinkedHashMap<>();
-            fromUnixTimeTzArg.put("dataType", RexNodeUtil.RexTypeToIdMap.get("VARCHAR"));
-            fromUnixTimeTzArg.put("exprType", "LITERAL");
-            fromUnixTimeTzArg.put("isNull", false);
-            fromUnixTimeTzArg.put("value", CommonExecCalc.getZoneId().getId());
-            fromUnixTimeTzArg.put("width", CommonExecCalc.getZoneId().getId().length());
-            fromUnixTimeArgs.add(fromUnixTimeTzArg);
-        }
+        String zoneId = CommonExecCalc.getZoneId().getId();
+        Map<String, Object> fromUnixTimeTzArg = new LinkedHashMap<>();
+        fromUnixTimeTzArg.put("dataType", RexNodeUtil.RexTypeToIdMap.get("VARCHAR"));
+        fromUnixTimeTzArg.put("exprType", "LITERAL");
+        fromUnixTimeTzArg.put("isNull", false);
+        fromUnixTimeTzArg.put("value", zoneId);
+        fromUnixTimeTzArg.put("width", zoneId.length());
+        fromUnixTimeArgs.add(fromUnixTimeTzArg);
         jsonMap.put("arguments", fromUnixTimeArgs);
         return jsonMap;
     }

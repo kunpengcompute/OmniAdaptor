@@ -1429,6 +1429,9 @@ public class RexNodeUtil {
         handlers.get(SqlTypeName.DECIMAL).put(SqlTypeName.VARCHAR,
                 (cast, input, json) -> handleFormattedCast(cast, input, json, "flink_decimal_to_string",
                         buildIntLiteral(input.getType().getScale())));
+        // Flink resolves local timestamps using the session zone, including gaps and overlaps.
+        handlers.get(SqlTypeName.TIMESTAMP).put(SqlTypeName.TIMESTAMP_WITH_LOCAL_TIME_ZONE,
+                (cast, input, json) -> invalidExpression());
         handlers.get(SqlTypeName.TIMESTAMP).put(SqlTypeName.VARCHAR,
                 (cast, input, json) -> hasSupportedTimestampPrecision(input)
                         ? handleFormattedCast(cast, input, json, "flink_timestamp_to_string",

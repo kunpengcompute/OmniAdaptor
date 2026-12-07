@@ -140,6 +140,14 @@ final class MathExprHandlers {
             unitMap.put("dataType", 15);
             unitMap.put("width", 2147483647);
             floorTimeArgList.add(unitMap);
+            // TIMESTAMP_LTZ: Flink uses the session-timezone aware timestampFloor for
+            // HOUR and the calendar units. Route to the _with_tz variant; the session
+            // timezone is read from QueryConfig on the native side. MINUTE/SECOND keep
+            // the plain arithmetic path.
+            if (rexCall.getType().getSqlTypeName() == SqlTypeName.TIMESTAMP_WITH_LOCAL_TIME_ZONE
+                    && isTzAwareUnit(RexNodeUtil.getSymbolLiteralName(operands.get(1)))) {
+                jsonMap.put("function_name", "flink_floor_time_with_tz");
+            }
             jsonMap.put("arguments", floorTimeArgList);
             if (rexCall.getType().getSqlTypeName() == SqlTypeName.TIME) {
                 String flagFloor = RexNodeUtil.getSymbolLiteralName(operands.get(1));
@@ -177,6 +185,12 @@ final class MathExprHandlers {
             ceilMap.put("dataType", 15);
             ceilMap.put("width", 2147483647);
             ceilTimeArgList.add(ceilMap);
+            // TIMESTAMP_LTZ: mirror Flink timestampCeil for HOUR and the calendar units.
+            // The session timezone is read from QueryConfig on the native side.
+            if (rexCall.getType().getSqlTypeName() == SqlTypeName.TIMESTAMP_WITH_LOCAL_TIME_ZONE
+                    && isTzAwareUnit(RexNodeUtil.getSymbolLiteralName(operands.get(1)))) {
+                jsonMap.put("function_name", "flink_ceil_time_with_tz");
+            }
             jsonMap.put("arguments", ceilTimeArgList);
             if (rexCall.getType().getSqlTypeName() == SqlTypeName.TIME) {
                 String flagCeil = RexNodeUtil.getSymbolLiteralName(operands.get(1));
@@ -195,6 +209,24 @@ final class MathExprHandlers {
             }
         }
         return jsonMap;
+    }
+
+    /**
+     * Units for which Flink's TIMESTAMP_LTZ FLOOR/CEIL applies the session timezone
+     * (timestampFloor/timestampCeil). MINUTE/SECOND and finer use plain arithmetic.
+     */
+    private static boolean isTzAwareUnit(String unit) {
+        switch (unit) {
+            case "YEAR":
+            case "QUARTER":
+            case "MONTH":
+            case "WEEK":
+            case "DAY":
+            case "HOUR":
+                return true;
+            default:
+                return false;
+        }
     }
 
     /**

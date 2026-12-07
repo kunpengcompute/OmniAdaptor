@@ -425,38 +425,6 @@ public class OmniCreditBasedSequenceNumberingViewReader
         bufferInfos.add(new BufferInfo(buffer, dataAddress, length));
     }
 
-//    private void doDecodeVectorBatchBuffer(long nativeMemorySegmentAddress,long dataAddress, int length) {
-//            ByteBuffer resultBuffer = MemoryUtils.wrapUnsafeMemoryWithByteBuffer(dataAddress, length);
-//            resultBuffer.order(ByteOrder.BIG_ENDIAN);
-//            MemorySegment memorySegment = MemorySegmentFactory.wrapOffHeapMemory(resultBuffer);
-//            NativeBufferRecycler nativeBufferRecycler =
-//                    NativeBufferRecycler.getInstance(nativeCreditBasedSequenceNumberingViewReaderRef);
-//            nativeBufferRecycler.registerMemorySegment(memorySegment, nativeMemorySegmentAddress);
-//
-//            NetworkBuffer buffer = new NetworkBuffer(memorySegment, nativeBufferRecycler);
-//
-//            buffer.setReaderIndex(0);
-//            buffer.setSize(length);
-//            bufferInfos.add(new BufferInfo(buffer, dataAddress, length));
-//    }
-//
-//    private void doDecodeMemorySegmentBuffer(long address, int length,int memoryType) {
-//        MemorySegment memorySegment = MemorySegmentFactory.wrapOffHeapMemory(
-//                MemoryUtils.wrapUnsafeMemoryWithByteBuffer(address, length));
-//        NativeBufferRecycler nativeBufferRecycler =
-//                NativeNetworkBufferRecycler.getInstance(nativeCreditBasedSequenceNumberingViewReaderRef);
-//        nativeBufferRecycler.registerMemorySegment(memorySegment, address);
-//
-//        NetworkBuffer buffer = new NetworkBuffer(memorySegment, nativeBufferRecycler);
-//        buffer.order(ByteOrder.BIG_ENDIAN);
-//        if(memoryType == 2) {
-//            buffer.setDataType(Buffer.DataType.EVENT_BUFFER);
-//        }
-//        buffer.setReaderIndex(0);
-//        buffer.setSize(length);
-//        bufferInfos.add(new BufferInfo(buffer, address, length));
-//    }
-
     private AbstractEvent getEventById(int type) {
         if (type == 0) {
             return EndOfPartitionEvent.INSTANCE;

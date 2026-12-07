@@ -91,12 +91,9 @@ public class OmniOperatorStateMetricGroup extends AbstractMetricGroup<TaskMetric
         return operatorName;
     }
 
-    // Mirrors Flink TaskMetricGroup.getOrAddOperator scope key: operatorID + truncatedOperatorName.
-    // Falls back to just the truncated name when no OperatorID is available (id may be unset in the
-    // OmniStream task configuration).
+    // Use the truncated operator name as the metric scope component.
     private static String buildOperatorScopeName(OperatorID operatorID, String operatorName) {
         String truncated = truncateOperatorName(operatorName);
-//        return operatorID == null ? truncated : truncated+"_"+operatorID;
         return truncated;
     }
 

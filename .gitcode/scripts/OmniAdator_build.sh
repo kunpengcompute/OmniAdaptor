@@ -35,8 +35,6 @@ export CLASSPATH=${JAVA_HOME}/lib:$CLASSPATH
 
 function install_flink17(){
     mkdir -p /home/jenkins/agent/build_cache/.maven_cache/org/apache/flink/
-    # git clone --depth 1 -b release-1.17 https://github.com/apache/flink.git
-    # pushd flink && mvn clean install -DskipTests && popd
     pushd /home/jenkins/agent/build_cache/.maven_cache/org/apache/flink/
     wget -q https://boostkit-bigdata-public.obs.cn-north-4.myhuaweicloud.com/artifact/OmniStream/OmniStream_rely/flink1.17/flink_1.17.zip
     unzip -qq -o flink_1.17.zip

@@ -167,23 +167,25 @@ class ValidateWindowJoinOPStrategyTest {
     }
 
     @Test
-    @DisplayName("equi join keys are limited to BIGINT and string")
+    @DisplayName("equi join keys are limited to INTEGER, BIGINT and VARCHAR")
     void testJoinKeyOnlyBigintOrString() {
+        // SUPPORT_JOIN_KEY_TYPES = {INTEGER, BIGINT, VARCHAR}; VARCHAR(n) is normalized to VARCHAR.
         for (String keyType : Arrays.asList(
+                "INTEGER",
                 "BIGINT",
                 "BIGINT NOT NULL",
                 "VARCHAR(9)",
                 "VARCHAR(2147483647)",
-                "VARCHAR(9) NOT NULL",
-                "STRING")) {
+                "VARCHAR(9) NOT NULL")) {
             assertTrue(strategy.executeValidateOperator(
                             description("LeftOuterJoin", keyType, Collections.emptyList())),
                     "keyType: " + keyType);
         }
 
+        // INT is not normalized to INTEGER, and STRING/CHAR/temporal/decimal keys are unsupported.
         for (String keyType : Arrays.asList(
-                "INTEGER",
                 "INT",
+                "STRING",
                 "CHAR",
                 "CHAR(1)",
                 "BOOLEAN",

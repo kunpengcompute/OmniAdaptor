@@ -28,10 +28,13 @@ public class ValidateOperatorStrategyFactory {
         strategyMap.put("IncrementalGroupAggregate", new ValidateAggOPStrategy());
         strategyMap.put("Join", new ValidateJoinOPStrategy());
         strategyMap.put("WindowJoin", new ValidateWindowJoinOPStrategy());
+        strategyMap.put("TemporalJoin", new ValidateTemporalJoinOPStrategy());
+        strategyMap.put("IntervalJoin", new ValidateIntervalJoinOPStrategy());
         strategyMap.put("LookupJoin", new ValidateLookupJoinOPStrategy());
         strategyMap.put("Calc", new ValidateCalcOPStrategy());
         strategyMap.put("Expand", new ValidateExpandOPStrategy());
         strategyMap.put("Deduplicate", new ValidateDeduplicateOPStrategy());
+        strategyMap.put("WindowDeduplicate", new ValidateWindowDeduplicateOPStrategy());
         strategyMap.put("ChangelogNormalize", new ValidateChangelogNormalizeOPStrategy());
         strategyMap.put("WatermarkAssigner", new ValidateWatermarkOPStrategy());
         strategyMap.put("SortLimit", new ValidateRankOPStrategy(true));
@@ -41,6 +44,7 @@ public class ValidateOperatorStrategyFactory {
         strategyMap.put("WindowTableFunction", new ValidateWindowTableFunctionOPStrategy());
         strategyMap.put("DropUpdateBefore", new ValidateDropUpdateBeforeOPStrategy());
         strategyMap.put("SinkMaterializer", new ValidateSinkMaterializerOPStrategy());
+        strategyMap.put("TemporalSort", new ValidateTemporalSortOPStrategy());
         strategyMap.put("GroupTableAggregate", new ValidateGroupTableAggOPStrategy());
     }
 

@@ -52,6 +52,9 @@ public abstract class AbstractValidateOperatorStrategy {
             "DECIMAL64",
             "DECIMAL128",
             "TIMESTAMP_WITH_LOCAL_TIME_ZONE(3)"));
+
+    private static final Set<String> SUPPORT_JOIN_KEY_TYPES = new HashSet<>(Arrays.asList("INTEGER", "BIGINT", "VARCHAR"));
+
     private static final Logger LOG = LoggerFactory.getLogger(AbstractValidateOperatorStrategy.class);
 
     static {
@@ -88,29 +91,14 @@ public abstract class AbstractValidateOperatorStrategy {
 
     public boolean validateDataTypes(List<List<String>> dataTypesList) {
         return dataTypesList.stream()
-                // match DECIMAL64 and DECIMAL128
                 .flatMap(List::stream)
                 .allMatch(type -> {
                     String originalType = type;
                     type = stripNotNull(type);
-
-                    if (type.matches("^VARCHAR\\([^)]*\\)$")) {
-                        LOG.info("Normalized VARCHAR: '{}' -> 'VARCHAR'", type);
-                        type = "VARCHAR";
-                    }
-
-                    if (type.matches("^DECIMAL64\\([^)]*\\)$")) {
-                        LOG.info("Normalized DECIMAL64: '{}' -> 'DECIMAL64'", type);
-                        type = "DECIMAL64";
-                    }
-
-                    if (type.matches("^DECIMAL128\\([^)]*\\)$")) {
-                        LOG.info("Normalized DECIMAL128: '{}' -> 'DECIMAL128'", type);
-                        type = "DECIMAL128";
-                    }
+                    type = normalizeDataType(type);
 
                     if (!SUPPORT_DATA_TYPE.contains(type)) {
-                        LOG.info("Unsupported data type: '{}' (original: '{}')", type, originalType);
+                        LOG.warn("Unsupported data type: '{}' (original: '{}')", type, originalType);
                         return false;
                     }
                     return true;
@@ -124,6 +112,48 @@ public abstract class AbstractValidateOperatorStrategy {
             dataTypes.add((List<String>) jsonMap.get(name));
         }
         return dataTypes;
+    }
+
+    /**
+     * Validate equi join keys
+     */
+    protected static boolean validateJoinKeyType(String leftType, String rightType) {
+        String normalizedLeftType = normalizeDataType(stripNotNull(leftType));
+        String normalizedRightType = normalizeDataType(stripNotNull(rightType));
+
+        if (!normalizedLeftType.equals(normalizedRightType)) {
+            LOG.warn("Left join key type is not equal to the right join key type, leftType: {}, rightType: {}", leftType, rightType);
+        }
+
+
+        if (!SUPPORT_JOIN_KEY_TYPES.contains(normalizedLeftType)) {
+            LOG.warn("Unsupported join key type: {}", leftType);
+            return false;
+        }
+
+        return true;
+    }
+
+    public static String normalizeDataType(String dataType) {
+        if (dataType == null) {
+            LOG.warn("Normalized a null data type.");
+            return null;
+        }
+        if (dataType.matches("^VARCHAR\\([^)]*\\)$")) {
+            LOG.info("Normalized VARCHAR: '{}' -> 'VARCHAR'", dataType);
+            dataType = "VARCHAR";
+        }
+
+        if (dataType.matches("^DECIMAL64\\([^)]*\\)$")) {
+            LOG.info("Normalized DECIMAL64: '{}' -> 'DECIMAL64'", dataType);
+            dataType = "DECIMAL64";
+        }
+
+        if (dataType.matches("^DECIMAL128\\([^)]*\\)$")) {
+            LOG.info("Normalized DECIMAL128: '{}' -> 'DECIMAL128'", dataType);
+            dataType = "DECIMAL128";
+        }
+        return dataType;
     }
 
     protected String getStringInfo(Map<String, Object> jsonMap, String name) {

@@ -421,12 +421,12 @@ public abstract class CommonExecTableSourceScan extends ExecNodeBase<RowData>
                         && ((RexLiteral) right).getValue() instanceof BigDecimal) {
                     jsonMap.put("rowtimeFieldIndex", ((RexInputRef) left).getIndex());
                     long intervalValue = ((BigDecimal) ((RexLiteral) right).getValue()).longValue();
-                    if (intervalValue == 0) {
-                        jsonMap.put("watermarkStrategy", "ascending");
-                    } else {
-                        jsonMap.put("watermarkStrategy", "bounded");
-                        jsonMap.put("outOfOrdernessMillis", intervalValue);
-                    }
+                    // Generated SQL watermark = rowtime - interval, including
+                    // equality. DataStream's bounded generator subtracts one
+                    // extra millisecond and must retain its separate contract.
+                    jsonMap.put("watermarkStrategy", "bounded");
+                    jsonMap.put("outOfOrdernessMillis", intervalValue);
+                    jsonMap.put("watermarkInclusive", true);
                 } else {
                     LOG.warn("Unsupported watermark strategy: {}, watermarkExpr is not supported: {}",
                             watermarkGenerator.getClass().getName(), watermarkExpr);

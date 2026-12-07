@@ -230,15 +230,15 @@ public class StreamExecIntervalJoin extends ExecNodeBase<RowData>
                 transform.setStateKeySelectors(leftSelect, rightSelect);
                 transform.setStateKeyType(leftSelect.getProducedType());
 
-                if (windowBounds.isEventTime()) {
-                    transform.setDescription(
-                            getExtraDescription(
-                                    transform.getDescription(),
-                                    leftRowType,
-                                    rightRowType,
-                                    joinSpec,
-                                    windowBounds));
-                }
+                // Both event-time and processing-time interval joins need a JSON description so
+                // the native operator (and the validation strategy) can identify the operator.
+                transform.setDescription(
+                        getExtraDescription(
+                                transform.getDescription(),
+                                leftRowType,
+                                rightRowType,
+                                joinSpec,
+                                windowBounds));
                 return transform;
             default:
                 throw new TableException(
@@ -259,17 +259,21 @@ public class StreamExecIntervalJoin extends ExecNodeBase<RowData>
         ObjectMapper objectMapper = JacksonMapperFactory.createObjectMapper();
 
         List<String> leftInputTypeList = new ArrayList<>();
+        List<String> leftStateTypeList = new ArrayList<>();
         List<Integer> leftCharLengths = new ArrayList<>();
         for (RowType.RowField field : leftType.getFields()) {
             LogicalType fieldType = field.getType();
             leftInputTypeList.add(DescriptionUtil.getFieldType(fieldType));
+            leftStateTypeList.add(stateTypeOf(fieldType));
             leftCharLengths.add(charLengthOf(fieldType));
         }
         List<String> rightInputTypeList = new ArrayList<>();
+        List<String> rightStateTypeList = new ArrayList<>();
         List<Integer> rightCharLengths = new ArrayList<>();
         for (RowType.RowField field : rightType.getFields()) {
             LogicalType fieldType = field.getType();
             rightInputTypeList.add(DescriptionUtil.getFieldType(fieldType));
+            rightStateTypeList.add(stateTypeOf(fieldType));
             rightCharLengths.add(charLengthOf(fieldType));
         }
         List<String> outputTypeList = new ArrayList<>();
@@ -316,6 +320,10 @@ public class StreamExecIntervalJoin extends ExecNodeBase<RowData>
         jsonMap.put("originDescription", oldDescription);
         jsonMap.put("leftInputTypes", leftInputTypeList);
         jsonMap.put("rightInputTypes", rightInputTypeList);
+        // State logical types preserve CHAR length so the native state RowDataSerializer
+        // snapshot matches Flink's InternalTypeInfo<RowData> exactly.
+        jsonMap.put("leftStateTypes", leftStateTypeList);
+        jsonMap.put("rightStateTypes", rightStateTypeList);
         jsonMap.put("leftCharLengths", leftCharLengths);
         jsonMap.put("rightCharLengths", rightCharLengths);
         jsonMap.put("outputTypes", outputTypeList);
@@ -323,13 +331,19 @@ public class StreamExecIntervalJoin extends ExecNodeBase<RowData>
         jsonMap.put("rightJoinKey", rightJoinKey);
         jsonMap.put("joinFunction", joinFunctionMap);
         jsonMap.put("joinType", joinSpec.getJoinType().toString());
-        jsonMap.put("isEventTime", windowBounds.isEventTime());
-        jsonMap.put("leftTimeIndex", windowBounds.getLeftTimeIdx());
-        jsonMap.put("rightTimeIndex", windowBounds.getRightTimeIdx());
+        boolean isEventTime = windowBounds.isEventTime();
+        jsonMap.put("isEventTime", isEventTime);
         jsonMap.put("leftLowerBound", windowBounds.getLeftLowerBound());
         jsonMap.put("leftUpperBound", windowBounds.getLeftUpperBound());
         jsonMap.put("allowedLateness", 0L);
-        jsonMap.put("operator", "RowTimeIntervalJoin");
+        if (isEventTime) {
+            jsonMap.put("leftTimeIndex", windowBounds.getLeftTimeIdx());
+            jsonMap.put("rightTimeIndex", windowBounds.getRightTimeIdx());
+            jsonMap.put("operator", "RowTimeIntervalJoin");
+        } else {
+            // Processing-time interval join does not use a row time column.
+            jsonMap.put("operator", "ProcTimeIntervalJoin");
+        }
 
         try {
             return objectMapper.writeValueAsString(jsonMap);
@@ -349,6 +363,22 @@ public class StreamExecIntervalJoin extends ExecNodeBase<RowData>
      */
     private static int charLengthOf(LogicalType fieldType) {
         return fieldType instanceof CharType ? ((CharType) fieldType).getLength() : -1;
+    }
+
+    /**
+     * Type string used for the native state serializer's {@code RowDataSerializer} metadata.
+     *
+     * <p>Unlike {@link DescriptionUtil#getFieldType(LogicalType)}, this preserves the declared
+     * CHAR length. Flink's state serializer snapshot compares the per-field {@code LogicalType}
+     * (including CHAR length), so losing the length would make the savepoint serializer
+     * incompatible.
+     */
+    private static String stateTypeOf(LogicalType fieldType) {
+        if (fieldType instanceof CharType) {
+            String typeName = "CHAR(" + ((CharType) fieldType).getLength() + ")";
+            return fieldType.isNullable() ? typeName : typeName + " NOT NULL";
+        }
+        return DescriptionUtil.getFieldType(fieldType);
     }
 
     @SuppressWarnings("unchecked")

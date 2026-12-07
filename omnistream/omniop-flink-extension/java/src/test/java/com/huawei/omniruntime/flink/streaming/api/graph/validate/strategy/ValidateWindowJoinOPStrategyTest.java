@@ -167,11 +167,11 @@ class ValidateWindowJoinOPStrategyTest {
     }
 
     @Test
-    @DisplayName("equi join keys are limited to INT, BIGINT and VARCHAR")
+    @DisplayName("equi join keys are limited to INTEGER, BIGINT and VARCHAR")
     void testJoinKeyOnlyBigintOrString() {
-        // SUPPORT_JOIN_KEY_TYPES = {INT, BIGINT, VARCHAR}; VARCHAR(n) is normalized to VARCHAR.
+        // SUPPORT_JOIN_KEY_TYPES = {INTEGER, BIGINT, VARCHAR}; VARCHAR(n) is normalized to VARCHAR.
         for (String keyType : Arrays.asList(
-                "INT",
+                "INTEGER",
                 "BIGINT",
                 "BIGINT NOT NULL",
                 "VARCHAR(9)",
@@ -182,9 +182,9 @@ class ValidateWindowJoinOPStrategyTest {
                     "keyType: " + keyType);
         }
 
-        // INTEGER is not normalized to INT, and STRING/CHAR/temporal/decimal keys are unsupported.
+        // INT is not normalized to INTEGER, and STRING/CHAR/temporal/decimal keys are unsupported.
         for (String keyType : Arrays.asList(
-                "INTEGER",
+                "INT",
                 "STRING",
                 "CHAR",
                 "CHAR(1)",

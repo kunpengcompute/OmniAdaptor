@@ -37,6 +37,15 @@ final class MathExprHandlers {
     private MathExprHandlers() {
     }
 
+    private static Map<String, Object> handleSign(RexCall call, List<RexNode> operands,
+            Map<String, Object> json, SpecialExprType type) {
+        Map<String, Object> function = RexNodeUtil.handleSimpleFunction(call, operands, json, type);
+        if (operands.get(0).getType().getSqlTypeName() == SqlTypeName.DOUBLE) {
+            function.put("function_name", "flink_sign");
+        }
+        return function;
+    }
+
     /** Register operator names, native function names and handlers for all math expressions. */
     static void register() {
         RexNodeUtil.specialOperatorMap.put("ROUND", SpecialExprType.ROUND);
@@ -81,7 +90,7 @@ final class MathExprHandlers {
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.ATAN, "atan");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.ATAN2, "atan2");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.COSH, "cosh");
-        RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.DEGREES, "degrees");
+        RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.DEGREES, "flink_degrees");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.SIGN, "sign");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.SIN, "sin");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.TAN, "tan");
@@ -94,7 +103,7 @@ final class MathExprHandlers {
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.TRUNCATE, "truncate");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.ABS, "abs");
 
-        RexNodeUtil.specialHandlerMap.put(SpecialExprType.ROUND, RexNodeUtil::handleSimpleFunction);
+        RexNodeUtil.specialHandlerMap.put(SpecialExprType.ROUND, MathExprHandlers::handleRound);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.GREATEST, RexNodeUtil::handleSimpleFunction);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.LEAST, RexNodeUtil::handleSimpleFunction);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.SINH, MathExprHandlers::handleDoubleOrDecimalMath);
@@ -106,7 +115,7 @@ final class MathExprHandlers {
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.ATAN2, MathExprHandlers::handleDoubleOrDecimalMath);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.COSH, MathExprHandlers::handleDoubleOrDecimalMath);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.DEGREES, MathExprHandlers::handleDoubleOrDecimalMath);
-        RexNodeUtil.specialHandlerMap.put(SpecialExprType.SIGN, RexNodeUtil::handleSimpleFunction);
+        RexNodeUtil.specialHandlerMap.put(SpecialExprType.SIGN, MathExprHandlers::handleSign);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.SIN, MathExprHandlers::handleDoubleOrDecimalMath);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.TAN, MathExprHandlers::handleDoubleOrDecimalMath);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.TANH, MathExprHandlers::handleDoubleOrDecimalMath);
@@ -248,7 +257,20 @@ final class MathExprHandlers {
                 args.set(i, castArgToDouble(args.get(i)));
             }
         }
+        if (specialType == SpecialExprType.ATAN2 && args.stream()
+                .allMatch(arg -> nativeTypeId(arg) == RexNodeUtil.RexTypeToIdMap.get("DOUBLE"))) {
+            result.put("function_name", "flink_atan2");
+        }
         return result;
+    }
+
+    private static Map<String, Object> handleRound(RexCall rexCall, List<RexNode> operands,
+            Map<String, Object> jsonMap, SpecialExprType specialType) {
+        Map<String, Object> expression = RexNodeUtil.handleSimpleFunction(rexCall, operands, jsonMap, specialType);
+        if (operands.get(0).getType().getSqlTypeName() == SqlTypeName.DOUBLE) {
+            expression.put("function_name", "flink_round_double");
+        }
+        return expression;
     }
 
     private static boolean isDoubleOrDecimalArg(Map<String, Object> argMap) {

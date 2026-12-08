@@ -22,6 +22,7 @@ import org.slf4j.LoggerFactory;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -115,7 +116,6 @@ final class StringExprHandlers {
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.PARSE_URL, "parse_url");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.LEFT, "left");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.RIGHT, "right");
-        RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.UPPER, "upper");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.POSITION, "position");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.INITCAP, "flink_initcap");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.TO_BASE64, "flink_base64");
@@ -126,7 +126,7 @@ final class StringExprHandlers {
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.REGEXP_EXTRACT, StringExprHandlers::handleRegexpExtract);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.SPLIT_INDEX, StringExprHandlers::handleSplitIndex);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.COUNT_CHAR, StringExprHandlers::handleCountChar);
-        RexNodeUtil.specialHandlerMap.put(SpecialExprType.LOWER, StringExprHandlers::handleLower);
+        RexNodeUtil.specialHandlerMap.put(SpecialExprType.LOWER, StringExprHandlers::handleCaseConversion);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.CHAR_LENGTH, StringExprHandlers::handleCharLength);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.OVERLAY, StringExprHandlers::handleOverlay);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.LIKE, StringExprHandlers::handleLike);
@@ -156,7 +156,7 @@ final class StringExprHandlers {
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.LEFT, RexNodeUtil::handleSimpleFunction);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.RIGHT, RexNodeUtil::handleSimpleFunction);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.STR_TO_MAP, StringExprHandlers::handleStrToMap);
-        RexNodeUtil.specialHandlerMap.put(SpecialExprType.UPPER, RexNodeUtil::handleSimpleFunction);
+        RexNodeUtil.specialHandlerMap.put(SpecialExprType.UPPER, StringExprHandlers::handleCaseConversion);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.POSITION, RexNodeUtil::handleSimpleFunction);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.TRIM, StringExprHandlers::handleTrim);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.LTRIM, StringExprHandlers::handleLtrim);
@@ -251,14 +251,26 @@ final class StringExprHandlers {
         return jsonMap;
     }
 
-    static Map<String, Object> handleLower(RexCall rexCall, List<RexNode> operands,
+    private static Map<String, Object> handleCaseConversion(RexCall rexCall, List<RexNode> operands,
             Map<String, Object> jsonMap, SpecialExprType specialType) {
         jsonMap.put("exprType", "FUNCTION");
         RexNodeUtil.setDataType(rexCall, jsonMap, "returnType");
-        jsonMap.put("function_name", "lower");
-        List<Map<String, Object>> lowerArgList = new ArrayList<>();
-        lowerArgList.add(RexNodeUtil.buildJsonMap(operands.get(0)));
-        jsonMap.put("arguments", lowerArgList);
+        jsonMap.put("function_name", specialType == SpecialExprType.UPPER ? "flink_upper" : "flink_lower");
+
+        // Java String case conversion has language-specific rules for these three languages.
+        String language = Locale.getDefault().getLanguage();
+        boolean localeSensitive = "tr".equals(language) || "az".equals(language) || "lt".equals(language);
+        String caseLanguage = localeSensitive ? language : "";
+        Map<String, Object> locale = new LinkedHashMap<>();
+        locale.put("exprType", "LITERAL");
+        locale.put("dataType", RexNodeUtil.RexTypeToIdMap.get("VARCHAR"));
+        locale.put("width", Math.max(caseLanguage.length(), 1));
+        locale.put("isNull", false);
+        locale.put("value", caseLanguage);
+        List<Map<String, Object>> arguments = new ArrayList<>(2);
+        arguments.add(RexNodeUtil.buildJsonMap(operands.get(0)));
+        arguments.add(locale);
+        jsonMap.put("arguments", arguments);
         return jsonMap;
     }
 

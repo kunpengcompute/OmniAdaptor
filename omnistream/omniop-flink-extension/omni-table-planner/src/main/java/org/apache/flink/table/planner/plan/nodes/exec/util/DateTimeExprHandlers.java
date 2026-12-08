@@ -20,11 +20,14 @@ import org.apache.flink.table.planner.plan.nodes.exec.util.RexNodeUtil.SpecialEx
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
+import java.util.TimeZone;
 
 /**
  * Date/time-related special-expression handlers extracted from {@link RexNodeUtil}.
@@ -64,12 +67,12 @@ final class DateTimeExprHandlers {
         RexNodeUtil.specialOperatorMap.put("DATE", SpecialExprType.DATE);
         RexNodeUtil.udfOperatorMap.put("DATE_ADD", SpecialExprType.DATE_ADD);
 
-        RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.TO_TIMESTAMP, "flink_to_timestamp");
-        RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.CONVERT_TZ, "convert_tz");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.LOCALTIME, "flink_localtime");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.LOCALTIMESTAMP, "flink_localtimestamp");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.CURRENT_DATE, "flink_current_date");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.CURRENT_ROW_TIMESTAMP, "flink_current_row_timestamp");
+        RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.CONVERT_TZ, "flink_convert_tz");
+        RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.TO_TIMESTAMP, "flink_to_timestamp");
 
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.TO_TIMESTAMP_LTZ, DateTimeExprHandlers::handleToTimestampLtz);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.TO_TIMESTAMP, RexNodeUtil::handleSimpleFunction);
@@ -307,54 +310,50 @@ final class DateTimeExprHandlers {
             fromUnixTimeFormatArg.put("width", 19);
         }
         fromUnixTimeArgs.add(fromUnixTimeFormatArg);
-        if (operands.get(0).getType().getSqlTypeName() == SqlTypeName.TIMESTAMP_WITH_LOCAL_TIME_ZONE) {
-            Map<String, Object> fromUnixTimeTzArg = new LinkedHashMap<>();
-            fromUnixTimeTzArg.put("dataType", RexNodeUtil.RexTypeToIdMap.get("VARCHAR"));
-            fromUnixTimeTzArg.put("exprType", "LITERAL");
-            fromUnixTimeTzArg.put("isNull", false);
-            fromUnixTimeTzArg.put("value", CommonExecCalc.getZoneId().getId());
-            fromUnixTimeTzArg.put("width", CommonExecCalc.getZoneId().getId().length());
-            fromUnixTimeArgs.add(fromUnixTimeTzArg);
-        }
+        String zoneId = CommonExecCalc.getZoneId().getId();
+        Map<String, Object> fromUnixTimeTzArg = new LinkedHashMap<>();
+        fromUnixTimeTzArg.put("dataType", RexNodeUtil.RexTypeToIdMap.get("VARCHAR"));
+        fromUnixTimeTzArg.put("exprType", "LITERAL");
+        fromUnixTimeTzArg.put("isNull", false);
+        fromUnixTimeTzArg.put("value", zoneId);
+        fromUnixTimeTzArg.put("width", zoneId.length());
+        fromUnixTimeArgs.add(fromUnixTimeTzArg);
         jsonMap.put("arguments", fromUnixTimeArgs);
         return jsonMap;
     }
 
     static Map<String, Object> handleUnixTimestamp(RexCall rexCall, List<RexNode> operands,
             Map<String, Object> jsonMap, SpecialExprType specialType) {
+        if (operands.size() > 2) {
+            return RexNodeUtil.invalidExpression();
+        }
         jsonMap.put("exprType", "FUNCTION");
-        // UNIX_TIMESTAMP always returns BIGINT -> OMNI_LONG (2).
         jsonMap.put("returnType", RexNodeUtil.RexTypeToIdMap.get("BIGINT"));
-        List<Map<String, Object>> args = new LinkedList<>();
-
         if (operands.isEmpty()) {
-            // UNIX_TIMESTAMP() -> current epoch seconds, no tz needed.
             jsonMap.put("function_name", "flink_unix_timestamp");
-        } else {
-            // String form: always append the session zone-id as the trailing
-            // operand (Flink UNIX_TIMESTAMP(string) always applies session tz).
-            jsonMap.put("function_name", "flink_unix_timestamp_with_tz");
-            // Input string.
-            Map<String, Object> inputArg = RexNodeUtil.buildJsonMap(operands.get(0));
-            RexNodeUtil.normalizeCharToVarchar(inputArg);
-            args.add(inputArg);
-            // Optional format (2-arg form).
-            if (operands.size() >= 2) {
-                Map<String, Object> formatArg = RexNodeUtil.buildJsonMap(operands.get(1));
-                RexNodeUtil.normalizeCharToVarchar(formatArg);
-                args.add(formatArg);
-            }
-            // Trailing session zone-id literal (Plan A).
-            Map<String, Object> zoneArg = new LinkedHashMap<>();
-            zoneArg.put("dataType", 15); // VARCHAR
-            zoneArg.put("exprType", "LITERAL");
-            zoneArg.put("isNull", false);
-            zoneArg.put("value", CommonExecCalc.getZoneId().getId());
-            zoneArg.put("width", CommonExecCalc.getZoneId().getId().length());
-            args.add(zoneArg);
+            jsonMap.put("arguments", Collections.emptyList());
+            return jsonMap;
         }
 
-        jsonMap.put("arguments", args);
+        SqlTypeName type = operands.get(0).getType().getSqlTypeName();
+        ZoneId sessionZone = CommonExecCalc.getZoneId();
+        if ((type != SqlTypeName.CHAR && type != SqlTypeName.VARCHAR) || sessionZone == null) {
+            return RexNodeUtil.invalidExpression();
+        }
+        String zoneId = TimeZone.getTimeZone(sessionZone).getID();
+        Map<String, Object> zone = new LinkedHashMap<>();
+        zone.put("exprType", "LITERAL");
+        zone.put("dataType", RexNodeUtil.RexTypeToIdMap.get("VARCHAR"));
+        zone.put("width", zoneId.length());
+        zone.put("isNull", false);
+        zone.put("value", zoneId);
+        List<Map<String, Object>> arguments = new ArrayList<>(operands.size() + 1);
+        for (RexNode operand : operands) {
+            arguments.add(RexNodeUtil.buildJsonMap(operand));
+        }
+        arguments.add(zone);
+        jsonMap.put("function_name", "flink_unix_timestamp_with_tz");
+        jsonMap.put("arguments", arguments);
         return jsonMap;
     }
 

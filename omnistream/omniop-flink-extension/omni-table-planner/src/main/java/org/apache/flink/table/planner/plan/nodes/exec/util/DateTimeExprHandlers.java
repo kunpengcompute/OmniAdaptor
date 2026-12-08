@@ -20,12 +20,14 @@ import org.apache.flink.table.planner.plan.nodes.exec.util.RexNodeUtil.SpecialEx
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
+import java.util.TimeZone;
 
 /**
  * Date/time-related special-expression handlers extracted from {@link RexNodeUtil}.
@@ -69,10 +71,11 @@ final class DateTimeExprHandlers {
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.LOCALTIMESTAMP, "flink_localtimestamp");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.CURRENT_DATE, "flink_current_date");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.CURRENT_ROW_TIMESTAMP, "flink_current_row_timestamp");
+        RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.CONVERT_TZ, "flink_convert_tz");
+        RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.TO_TIMESTAMP, "flink_to_timestamp");
 
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.TO_TIMESTAMP_LTZ, DateTimeExprHandlers::handleToTimestampLtz);
-        RexNodeUtil.specialHandlerMap.put(SpecialExprType.TO_TIMESTAMP,
-                (call, operands, json, type) -> RexNodeUtil.invalidExpression());
+        RexNodeUtil.specialHandlerMap.put(SpecialExprType.TO_TIMESTAMP, RexNodeUtil::handleSimpleFunction);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.TO_DATE, DateTimeExprHandlers::handleToDate);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.PROCTIME, DateTimeExprHandlers::handleProctime);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.DATE_FORMAT, DateTimeExprHandlers::handleDateFormat);
@@ -82,8 +85,7 @@ final class DateTimeExprHandlers {
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.FROM_UNIXTIME, DateTimeExprHandlers::handleFromUnixtime);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.EXTRACT, DateTimeExprHandlers::handleExtract);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.UNIX_TIMESTAMP, DateTimeExprHandlers::handleUnixTimestamp);
-        RexNodeUtil.specialHandlerMap.put(SpecialExprType.CONVERT_TZ,
-                (call, operands, json, type) -> RexNodeUtil.invalidExpression());
+        RexNodeUtil.specialHandlerMap.put(SpecialExprType.CONVERT_TZ, RexNodeUtil::handleSimpleFunction);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.LOCALTIME, RexNodeUtil::handleSimpleFunction);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.LOCALTIMESTAMP, RexNodeUtil::handleSimpleFunction);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.CURRENT_DATE, RexNodeUtil::handleSimpleFunction);
@@ -322,14 +324,36 @@ final class DateTimeExprHandlers {
 
     static Map<String, Object> handleUnixTimestamp(RexCall rexCall, List<RexNode> operands,
             Map<String, Object> jsonMap, SpecialExprType specialType) {
-        if (!operands.isEmpty()) {
-            // Flink parses strings with SimpleDateFormat, including its historical calendar cutover.
+        if (operands.size() > 2) {
             return RexNodeUtil.invalidExpression();
         }
         jsonMap.put("exprType", "FUNCTION");
         jsonMap.put("returnType", RexNodeUtil.RexTypeToIdMap.get("BIGINT"));
-        jsonMap.put("function_name", "flink_unix_timestamp");
-        jsonMap.put("arguments", Collections.emptyList());
+        if (operands.isEmpty()) {
+            jsonMap.put("function_name", "flink_unix_timestamp");
+            jsonMap.put("arguments", Collections.emptyList());
+            return jsonMap;
+        }
+
+        SqlTypeName type = operands.get(0).getType().getSqlTypeName();
+        ZoneId sessionZone = CommonExecCalc.getZoneId();
+        if ((type != SqlTypeName.CHAR && type != SqlTypeName.VARCHAR) || sessionZone == null) {
+            return RexNodeUtil.invalidExpression();
+        }
+        String zoneId = TimeZone.getTimeZone(sessionZone).getID();
+        Map<String, Object> zone = new LinkedHashMap<>();
+        zone.put("exprType", "LITERAL");
+        zone.put("dataType", RexNodeUtil.RexTypeToIdMap.get("VARCHAR"));
+        zone.put("width", zoneId.length());
+        zone.put("isNull", false);
+        zone.put("value", zoneId);
+        List<Map<String, Object>> arguments = new ArrayList<>(operands.size() + 1);
+        for (RexNode operand : operands) {
+            arguments.add(RexNodeUtil.buildJsonMap(operand));
+        }
+        arguments.add(zone);
+        jsonMap.put("function_name", "flink_unix_timestamp_with_tz");
+        jsonMap.put("arguments", arguments);
         return jsonMap;
     }
 

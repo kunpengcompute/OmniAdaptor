@@ -1418,7 +1418,7 @@ public class RexNodeUtil {
         handlers.get(SqlTypeName.BOOLEAN).put(SqlTypeName.VARCHAR,
                 (cast, input, json) -> handleFormattedCast(cast, input, json, "flink_boolean_to_string"));
         handlers.get(SqlTypeName.BOOLEAN).put(SqlTypeName.CHAR,
-                (cast, input, json) -> invalidExpression());
+                (cast, input, json) -> handleFormattedCast(cast, input, json, "flink_boolean_to_string"));
         handlers.get(SqlTypeName.TIMESTAMP_WITH_LOCAL_TIME_ZONE).put(SqlTypeName.VARCHAR,
                 RexNodeUtil::handleTimestampLtzToStringCast);
         handlers.get(SqlTypeName.TIMESTAMP_WITH_LOCAL_TIME_ZONE).put(SqlTypeName.CHAR,
@@ -1525,20 +1525,8 @@ public class RexNodeUtil {
         if (zone == null) {
             return invalidExpression();
         }
-        Map<String, Object> precision = buildIntLiteral(input.getType().getPrecision());
-        if (cast.getType().getSqlTypeName() == SqlTypeName.VARCHAR) {
-            return handleFormattedCast(cast, input, json, "flink_timestamp_ltz_to_string", zone, precision);
-        }
-
-        json.put("exprType", "FUNCTION");
-        setDataType(cast, json, "returnType");
-        Map<String, Object> formatted = new LinkedHashMap<>(json);
-        formatted.put("width", VarCharType.MAX_LENGTH);
-        formatted.put("function_name", "flink_timestamp_ltz_to_string");
-        formatted.put("arguments", Arrays.asList(buildJsonMap(input), zone, precision));
-        json.put("function_name", "flink_char_width");
-        json.put("arguments", Arrays.asList(formatted, buildIntLiteral(cast.getType().getPrecision())));
-        return json;
+        return handleFormattedCast(cast, input, json, "flink_timestamp_ltz_to_string", zone,
+                buildIntLiteral(input.getType().getPrecision()));
     }
 
     private static Map<String, Object> buildSessionTimeZoneLiteral() {
@@ -1576,7 +1564,12 @@ public class RexNodeUtil {
         json.put("arguments", arguments);
 
         int length = cast.getType().getPrecision();
-        if (length > 0 && length < VarCharType.MAX_LENGTH) {
+        if (cast.getType().getSqlTypeName() == SqlTypeName.CHAR) {
+            Map<String, Object> formatted = new LinkedHashMap<>(json);
+            formatted.put("width", VarCharType.MAX_LENGTH);
+            json.put("function_name", "flink_char_width");
+            json.put("arguments", Arrays.asList(formatted, buildIntLiteral(length)));
+        } else if (length > 0 && length < VarCharType.MAX_LENGTH) {
             Map<String, Object> formatted = new LinkedHashMap<>(json);
             formatted.put("width", VarCharType.MAX_LENGTH);
             json.put("function_name", "flink_substr");

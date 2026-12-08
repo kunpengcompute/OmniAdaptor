@@ -27,6 +27,7 @@ import org.apache.calcite.util.NlsString;
 import org.apache.calcite.util.TimestampString;
 import org.apache.calcite.util.Sarg;
 import org.apache.flink.table.planner.calcite.FlinkTypeFactory;
+import org.apache.flink.table.planner.plan.nodes.exec.common.CommonExecCalc;
 import org.apache.flink.table.types.logical.LogicalType;
 import org.apache.flink.table.types.logical.VarCharType;
 import org.slf4j.Logger;
@@ -34,6 +35,7 @@ import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -1418,9 +1420,9 @@ public class RexNodeUtil {
         handlers.get(SqlTypeName.BOOLEAN).put(SqlTypeName.CHAR,
                 (cast, input, json) -> invalidExpression());
         handlers.get(SqlTypeName.TIMESTAMP_WITH_LOCAL_TIME_ZONE).put(SqlTypeName.VARCHAR,
-                (cast, input, json) -> invalidExpression());
+                RexNodeUtil::handleTimestampLtzToStringCast);
         handlers.get(SqlTypeName.TIMESTAMP_WITH_LOCAL_TIME_ZONE).put(SqlTypeName.CHAR,
-                (cast, input, json) -> invalidExpression());
+                RexNodeUtil::handleTimestampLtzToStringCast);
         handlers.get(SqlTypeName.DATE).put(SqlTypeName.VARCHAR,
                 (cast, input, json) -> handleFormattedCast(cast, input, json, "flink_date_to_string"));
         handlers.get(SqlTypeName.TIME).put(SqlTypeName.VARCHAR,
@@ -1429,9 +1431,8 @@ public class RexNodeUtil {
         handlers.get(SqlTypeName.DECIMAL).put(SqlTypeName.VARCHAR,
                 (cast, input, json) -> handleFormattedCast(cast, input, json, "flink_decimal_to_string",
                         buildIntLiteral(input.getType().getScale())));
-        // Flink resolves local timestamps using the session zone, including gaps and overlaps.
         handlers.get(SqlTypeName.TIMESTAMP).put(SqlTypeName.TIMESTAMP_WITH_LOCAL_TIME_ZONE,
-                (cast, input, json) -> invalidExpression());
+                RexNodeUtil::handleTimestampToLtzCast);
         handlers.get(SqlTypeName.TIMESTAMP).put(SqlTypeName.VARCHAR,
                 (cast, input, json) -> hasSupportedTimestampPrecision(input)
                         ? handleFormattedCast(cast, input, json, "flink_timestamp_to_string",
@@ -1497,6 +1498,70 @@ public class RexNodeUtil {
         json.put("expr", child);
         json.put("arguments", Collections.singletonList(child));
         return json;
+    }
+
+    private static Map<String, Object> handleTimestampToLtzCast(
+            RexCall cast, RexNode input, Map<String, Object> json) {
+        if (!hasSupportedTimestampPrecision(input) || !hasSupportedTimestampPrecision(cast)) {
+            return invalidExpression();
+        }
+        Map<String, Object> zone = buildSessionTimeZoneLiteral();
+        if (zone == null) {
+            return invalidExpression();
+        }
+        json.put("exprType", "FUNCTION");
+        setDataType(cast, json, "returnType");
+        json.put("function_name", "flink_timestamp_to_ltz");
+        json.put("arguments", Arrays.asList(buildJsonMap(input), zone, buildIntLiteral(cast.getType().getPrecision())));
+        return json;
+    }
+
+    private static Map<String, Object> handleTimestampLtzToStringCast(
+            RexCall cast, RexNode input, Map<String, Object> json) {
+        if (!hasSupportedTimestampPrecision(input)) {
+            return invalidExpression();
+        }
+        Map<String, Object> zone = buildSessionTimeZoneLiteral();
+        if (zone == null) {
+            return invalidExpression();
+        }
+        Map<String, Object> precision = buildIntLiteral(input.getType().getPrecision());
+        if (cast.getType().getSqlTypeName() == SqlTypeName.VARCHAR) {
+            return handleFormattedCast(cast, input, json, "flink_timestamp_ltz_to_string", zone, precision);
+        }
+
+        json.put("exprType", "FUNCTION");
+        setDataType(cast, json, "returnType");
+        Map<String, Object> formatted = new LinkedHashMap<>(json);
+        formatted.put("width", VarCharType.MAX_LENGTH);
+        formatted.put("function_name", "flink_timestamp_ltz_to_string");
+        formatted.put("arguments", Arrays.asList(buildJsonMap(input), zone, precision));
+        json.put("function_name", "flink_char_width");
+        json.put("arguments", Arrays.asList(formatted, buildIntLiteral(cast.getType().getPrecision())));
+        return json;
+    }
+
+    private static Map<String, Object> buildSessionTimeZoneLiteral() {
+        ZoneId sessionZone = CommonExecCalc.getZoneId();
+        if (sessionZone == null) {
+            return null;
+        }
+        ZoneId normalized = sessionZone.normalized();
+        if (normalized instanceof ZoneOffset) {
+            int seconds = ((ZoneOffset) normalized).getTotalSeconds();
+            // The native time zone table contains minute offsets through +/-14:00.
+            if (seconds % 60 != 0 || Math.abs(seconds) > 14 * 60 * 60) {
+                return null;
+            }
+        }
+        String zoneId = normalized.getId();
+        Map<String, Object> zone = new LinkedHashMap<>();
+        zone.put("exprType", "LITERAL");
+        zone.put("dataType", RexTypeToIdMap.get("VARCHAR"));
+        zone.put("width", zoneId.length());
+        zone.put("isNull", false);
+        zone.put("value", zoneId);
+        return zone;
     }
 
     @SafeVarargs
@@ -1644,7 +1709,8 @@ public class RexNodeUtil {
         if (charset == null) {
             return invalidExpression();
         }
-        switch (charset.toUpperCase(Locale.ROOT)) {
+        String canonicalCharset = charset.toUpperCase(Locale.ROOT);
+        switch (canonicalCharset) {
             case "US-ASCII":
             case "ASCII":
             case "ISO-8859-1":
@@ -1653,16 +1719,18 @@ public class RexNodeUtil {
             case "UTF-16BE":
             case "UTF-16LE":
             case "UTF-16":
+            case "GBK":
                 break;
             default:
                 return invalidExpression();
         }
         jsonMap.put("exprType", "FUNCTION");
         setDataType(rexCall, jsonMap, "returnType");
-        jsonMap.put("function_name", "encode");
+        boolean gbk = "GBK".equals(canonicalCharset);
+        jsonMap.put("function_name", gbk ? "flink_encode_gbk" : "encode");
         List<Map<String, Object>> encodeArgList = new ArrayList<>();
-        for (RexNode operand : operands) {
-            Map<String, Object> argument = buildJsonMap(operand);
+        for (int i = 0; i < (gbk ? 1 : operands.size()); i++) {
+            Map<String, Object> argument = buildJsonMap(operands.get(i));
             normalizeCharToVarchar(argument);
             encodeArgList.add(argument);
         }

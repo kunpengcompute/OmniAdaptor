@@ -13,6 +13,8 @@
 
 package com.huawei.omniruntime.flink.streaming.api.graph.validate.strategy;
 
+import com.huawei.omniruntime.flink.utils.DescriptionUtil;
+import org.apache.flink.table.types.logical.LocalZonedTimestampType;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
@@ -44,5 +46,22 @@ class AbstractValidateOperatorStrategyNotNullTest {
                                         "BIGINT NOT NULL",
                                         "VARCHAR(255) NOT NULL",
                                         "TIMESTAMP_WITHOUT_TIME_ZONE(3) NOT NULL"))));
+    }
+
+    @Test
+    void validatesLtzPrecisionWithAndWithoutNotNullSuffix() {
+        for (int precision = 0; precision <= 9; precision++) {
+            String type = DescriptionUtil.getFieldType(new LocalZonedTimestampType(precision));
+            assertEquals("TIMESTAMP_WITH_LOCAL_TIME_ZONE(" + precision + ")", type);
+            assertEquals(precision == 3,
+                    strategy.validateDataTypes(
+                            Collections.singletonList(Collections.singletonList(type))),
+                    type);
+            String nonNullableType = type + " NOT NULL";
+            assertEquals(precision == 3,
+                    strategy.validateDataTypes(
+                            Collections.singletonList(Collections.singletonList(nonNullableType))),
+                    nonNullableType);
+        }
     }
 }

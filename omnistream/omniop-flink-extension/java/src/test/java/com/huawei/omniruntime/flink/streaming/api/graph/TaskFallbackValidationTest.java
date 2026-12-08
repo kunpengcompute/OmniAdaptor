@@ -13,6 +13,7 @@
 
 package com.huawei.omniruntime.flink.streaming.api.graph;
 
+import org.apache.flink.api.common.typeutils.TypeSerializer;
 import org.apache.flink.runtime.jobgraph.JobVertex;
 import org.apache.flink.streaming.api.graph.StreamConfig;
 import org.apache.flink.streaming.api.graph.StreamEdge;
@@ -20,18 +21,26 @@ import org.apache.flink.streaming.api.graph.StreamGraph;
 import org.apache.flink.streaming.api.graph.StreamNode;
 import org.apache.flink.streaming.api.graph.StreamingJobGraphGenerator;
 import org.apache.flink.streaming.api.operators.StreamOperatorFactory;
+import org.apache.flink.table.runtime.typeutils.RowDataSerializer;
+import org.apache.flink.table.types.logical.LocalZonedTimestampType;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.AbstractMap;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -41,6 +50,31 @@ public class TaskFallbackValidationTest {
         Set<Integer> endpoints = new HashSet<>();
         assertTrue(validate(endpoints, node(1, "Source: supported", "{}")));
         assertTrue(endpoints.isEmpty());
+    }
+
+    @Test
+    public void sourceSupportsLtzPrecisionsZeroThroughThree() throws ReflectiveOperationException {
+        Method sourceCheck = OmniGraphOverride.class.getDeclaredMethod(
+                "getSourceJobType", StreamNode.class, String.class, JobType.class, List.class);
+        sourceCheck.setAccessible(true);
+        Field nativeSource = nativeFlag("isSourceSupportNative");
+        boolean previous = nativeSource.getBoolean(null);
+        StreamNode source = mock(StreamNode.class);
+        try {
+            for (int precision = 0; precision <= 9; precision++) {
+                doReturn(new RowDataSerializer(new LocalZonedTimestampType(precision)))
+                        .when(source).getTypeSerializerOut();
+                List<String> inputTypes = new ArrayList<>();
+                String type = "TIMESTAMP_WITH_LOCAL_TIME_ZONE(" + precision + ")";
+
+                assertEquals(JobType.SQL,
+                        sourceCheck.invoke(null, source, "Source: events", JobType.SQL, inputTypes));
+                assertEquals(Collections.singletonList(type), inputTypes);
+                assertEquals(precision <= 3, nativeSource.getBoolean(null), type);
+            }
+        } finally {
+            nativeSource.setBoolean(null, previous);
+        }
     }
 
     @Test
@@ -92,6 +126,29 @@ public class TaskFallbackValidationTest {
         when(sink.getOperatorFactory()).thenReturn(mock(
                 org.apache.flink.streaming.runtime.operators.sink.SinkWriterOperatorFactory.class));
         assertTrue(sinkStages(sink).isEmpty());
+    }
+
+    @Test
+    public void regularSinkSupportsOnlyLtzPrecisionThree() throws ReflectiveOperationException {
+        Method sinkCheck = OmniGraphOverride.class.getDeclaredMethod("getInputTypes", StreamNode.class);
+        sinkCheck.setAccessible(true);
+        Field nativeSink = nativeFlag("isSinkSupportNative");
+        boolean previous = nativeSink.getBoolean(null);
+        StreamNode sink = mock(StreamNode.class);
+        when(sink.getOperatorName()).thenReturn("Sink: events");
+        try {
+            for (int precision = 0; precision <= 9; precision++) {
+                when(sink.getTypeSerializersIn()).thenReturn(new TypeSerializer<?>[] {
+                        new RowDataSerializer(new LocalZonedTimestampType(precision))
+                });
+
+                sinkCheck.invoke(null, sink);
+
+                assertEquals(precision == 3, nativeSink.getBoolean(null), "LTZ(" + precision + ")");
+            }
+        } finally {
+            nativeSink.setBoolean(null, previous);
+        }
     }
 
     @Test
@@ -169,6 +226,12 @@ public class TaskFallbackValidationTest {
         connect(first, second);
         connect(second, first);
         assertTrue(sinkStages(first, second).isEmpty());
+    }
+
+    private static Field nativeFlag(String fieldName) throws ReflectiveOperationException {
+        Field field = OmniGraphOverride.class.getDeclaredField(fieldName);
+        field.setAccessible(true);
+        return field;
     }
 
     private static Set<Integer> sinkStages(StreamNode... nodes) {

@@ -56,9 +56,21 @@ class ValidateAggOPStrategyTest {
     }
 
     @Test
+    void rejectsJsonAggregateValuesWithoutTheJsonStringPhysicalType() {
+        Map<String, Object> arrayCall = aggregateCall("JSON_ARRAYAGG_ABSENT_ON_NULL($1)", 1);
+        arrayCall.put("jsonValueInputType", "BIGINT");
+        assertFalse(strategy.executeValidateOperator(aggregateDescription(arrayCall, "BIGINT", "BIGINT")));
+
+        Map<String, Object> objectCall = aggregateCall("JSON_OBJECTAGG_NULL_ON_NULL($0, $1)", 0, 1);
+        assertFalse(strategy.executeValidateOperator(aggregateDescription(objectCall, STRING_TYPE, "INTEGER")));
+        objectCall.put("jsonValueInputType", "VARCHAR");
+        assertFalse(strategy.executeValidateOperator(aggregateDescription(objectCall, STRING_TYPE, "VARCHAR(2000)")));
+    }
+
+    @Test
     void supportsLegacyJsonAggregateMetadata() {
         Map<String, Object> call = aggregateCall("JSON_OBJECTAGG_NULL_ON_NULL($0, $1)", 0, 1);
-        Map<String, Object> description = aggregateDescription(call, STRING_TYPE, "INTEGER");
+        Map<String, Object> description = aggregateDescription(call, STRING_TYPE, STRING_TYPE);
         assertTrue(strategy.executeValidateOperator(description));
         call.put("exprType", "INVALID");
         assertFalse(strategy.executeValidateOperator(description));

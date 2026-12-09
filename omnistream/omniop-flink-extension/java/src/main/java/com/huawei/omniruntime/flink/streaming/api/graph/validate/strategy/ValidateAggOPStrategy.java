@@ -39,9 +39,7 @@ public class ValidateAggOPStrategy extends AbstractValidateOperatorStrategy {
             "JSON_OBJECTAGG",
             "JSON_ARRAYAGG"));
 
-    // Physical value/element types accepted by the native JSON aggregate handlers.
-    private static final List<String> SUPPORT_JSON_VALUE_TYPES = Arrays.asList(
-            "VARCHAR(2147483647)", "BIGINT", "INTEGER", "BOOLEAN", "DOUBLE");
+    private static final String JSON_AGG_STRING_TYPE = "VARCHAR(2147483647)";
 
     // Original value/element types before Flink applies JSON_STRING.
     private static final Map<String, List<String>> SUPPORT_JSON_VALUE_INPUT_TYPES = new HashMap<>();
@@ -197,13 +195,14 @@ public class ValidateAggOPStrategy extends AbstractValidateOperatorStrategy {
             LOG.info("{} requires {} input arguments.", functionName, argCount);
             return false;
         }
-        if (objectAgg && !"VARCHAR(2147483647)".equals(inputTypes.get(argIndexes.get(0)))) {
+        if (objectAgg && !JSON_AGG_STRING_TYPE.equals(inputTypes.get(argIndexes.get(0)))) {
             LOG.info("JSON_OBJECTAGG requires a VARCHAR key.");
             return false;
         }
         String physicalValueType = inputTypes.get(argIndexes.get(argCount - 1));
-        if (!SUPPORT_JSON_VALUE_TYPES.contains(physicalValueType)) {
-            LOG.info("{} physical value type {} is not supported.", functionName, physicalValueType);
+        if (!JSON_AGG_STRING_TYPE.equals(physicalValueType)) {
+            LOG.info("{} requires a {} value from JSON_STRING, got {}.",
+                    functionName, JSON_AGG_STRING_TYPE, physicalValueType);
             return false;
         }
         // A missing field comes from an older plan. A present null means the planner could not

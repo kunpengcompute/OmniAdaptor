@@ -584,7 +584,7 @@ public class TaskManagerRunner implements FatalErrorHandler {
         }
 
         JSONObject config = new JSONObject(configuration.toMap());
-        LOG.info("init TMConfiguration: {}", config);
+        LOG.info("init TMConfiguration.");
         initTMConfiguration(config.toString());
         runTaskManagerProcessSecurely(checkNotNull(configuration));
     }

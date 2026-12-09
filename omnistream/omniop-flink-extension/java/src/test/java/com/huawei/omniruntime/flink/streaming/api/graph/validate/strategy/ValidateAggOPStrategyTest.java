@@ -62,18 +62,57 @@ class ValidateAggOPStrategyTest {
         assertFalse(strategy.executeValidateOperator(aggregateDescription(arrayCall, "BIGINT", "BIGINT")));
 
         Map<String, Object> objectCall = aggregateCall("JSON_OBJECTAGG_NULL_ON_NULL($0, $1)", 0, 1);
-        assertFalse(strategy.executeValidateOperator(aggregateDescription(objectCall, STRING_TYPE, "INTEGER")));
         objectCall.put("jsonValueInputType", "VARCHAR");
+        assertFalse(strategy.executeValidateOperator(aggregateDescription(objectCall, STRING_TYPE, "INTEGER")));
         assertFalse(strategy.executeValidateOperator(aggregateDescription(objectCall, STRING_TYPE, "VARCHAR(2000)")));
     }
 
     @Test
-    void supportsLegacyJsonAggregateMetadata() {
+    void rejectsJsonAggregatesWithoutOriginalValueType() {
         Map<String, Object> call = aggregateCall("JSON_OBJECTAGG_NULL_ON_NULL($0, $1)", 0, 1);
         Map<String, Object> description = aggregateDescription(call, STRING_TYPE, STRING_TYPE);
-        assertTrue(strategy.executeValidateOperator(description));
-        call.put("exprType", "INVALID");
         assertFalse(strategy.executeValidateOperator(description));
+        call.put("jsonValueInputType", null);
+        assertFalse(strategy.executeValidateOperator(description));
+
+        Map<String, Object> arrayCall = aggregateCall("JSON_ARRAYAGG_ABSENT_ON_NULL($1)", 1);
+        assertFalse(strategy.executeValidateOperator(aggregateDescription(arrayCall, "BIGINT", STRING_TYPE)));
+    }
+
+    @Test
+    void honorsLegacyInvalidAggregateMarker() {
+        Map<String, Object> call = aggregateCall("JSON_OBJECTAGG_NULL_ON_NULL($0, $1)", 0, 1);
+        call.put("jsonValueInputType", "VARCHAR");
+        call.put("exprType", "INVALID");
+        assertFalse(strategy.executeValidateOperator(aggregateDescription(call, STRING_TYPE, STRING_TYPE)));
+    }
+
+    @Test
+    void rejectsJsonAggregatesInBothPhasesOfSplitGrouping() {
+        AbstractValidateOperatorStrategy local = ValidateOperatorStrategyFactory.getStrategy("LocalGroupAggregate");
+        AbstractValidateOperatorStrategy global = ValidateOperatorStrategyFactory.getStrategy("GlobalGroupAggregate");
+        Map<String, Object> objectCall = aggregateCall("JSON_OBJECTAGG_NULL_ON_NULL($0, $1)", 0, 1);
+        Map<String, Object> arrayCall = aggregateCall("JSON_ARRAYAGG_ABSENT_ON_NULL_RETRACT($1)", 1);
+        Map<String, Object> count = aggregateCall("COUNT($1)", 1);
+
+        assertFalse(local.executeValidateOperator(splitDescription("aggregateCalls", objectCall)));
+        assertFalse(global.executeValidateOperator(splitDescription("localAggregateCalls", arrayCall)));
+        assertFalse(global.executeValidateOperator(splitDescription("globalAggregateCalls", objectCall)));
+        assertTrue(local.executeValidateOperator(splitDescription("aggregateCalls", count)));
+        assertTrue(global.executeValidateOperator(splitDescription("globalAggregateCalls", count)));
+    }
+
+    @Test
+    void keepsIncrementalGroupingWithJsonAggregatesOnFlink() {
+        Map<String, Object> call = aggregateCall("JSON_OBJECTAGG_NULL_ON_NULL($0, $1)", 0, 1);
+        Map<String, Object> description = new HashMap<>(splitDescription("incrementalAggregateCalls", call));
+        description.put("inputTypes", new ArrayList<>(Arrays.asList(STRING_TYPE, STRING_TYPE)));
+        assertFalse(ValidateOperatorStrategyFactory.getStrategy("IncrementalGroupAggregate")
+                .executeValidateOperator(description));
+    }
+
+    private static Map<String, Object> splitDescription(String key, Map<String, Object> call) {
+        return Collections.singletonMap("aggInfoList", Collections.singletonMap(key, Collections.singletonList(call)));
     }
 
     private static Map<String, Object> countDescription(String inputType) {

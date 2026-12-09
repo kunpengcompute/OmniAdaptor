@@ -20,6 +20,8 @@ public class ValidateOperatorStrategyFactory {
 
     static {
         strategyMap.put("GroupAggregate", new ValidateAggOPStrategy());
+        strategyMap.put("LocalGroupAggregate", new ValidateSplitGroupAggOPStrategy());
+        strategyMap.put("GlobalGroupAggregate", new ValidateSplitGroupAggOPStrategy());
         strategyMap.put("OverAggregate", new ValidateOverAggOPStrategy());
         strategyMap.put("WindowAggregate", new ValidateWindowAggOPStrategy());
         strategyMap.put("LocalWindowAggregate", new ValidateWindowAggOPStrategy());

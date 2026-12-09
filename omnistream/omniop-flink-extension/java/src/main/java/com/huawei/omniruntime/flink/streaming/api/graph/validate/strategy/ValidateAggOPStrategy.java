@@ -205,14 +205,14 @@ public class ValidateAggOPStrategy extends AbstractValidateOperatorStrategy {
                     functionName, JSON_AGG_STRING_TYPE, physicalValueType);
             return false;
         }
-        // A missing field comes from an older plan. A present null means the planner could not
-        // recover the original type and must fall back.
-        if (aggregateCall.containsKey("jsonValueInputType")) {
-            Object valueInputType = aggregateCall.get("jsonValueInputType");
-            if (!supportedValueInputTypes.contains(valueInputType)) {
-                LOG.info("{} original value type {} is not supported.", functionName, valueInputType);
-                return false;
-            }
+        Object valueInputType = aggregateCall.get("jsonValueInputType");
+        if (valueInputType == null) {
+            LOG.info("{} requires the original value type (jsonValueInputType) for native execution.", functionName);
+            return false;
+        }
+        if (!supportedValueInputTypes.contains(valueInputType)) {
+            LOG.info("{} original value type {} is not supported.", functionName, valueInputType);
+            return false;
         }
         return true;
     }

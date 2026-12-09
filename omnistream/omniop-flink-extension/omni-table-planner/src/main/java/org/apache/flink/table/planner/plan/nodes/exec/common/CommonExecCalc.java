@@ -131,6 +131,10 @@ public abstract class CommonExecCalc extends ExecNodeBase<RowData>
         return localTimeZone;
     }
 
+    public RexNode getProjectExpression(int index) {
+        return projection.get(index);
+    }
+
     private String getExtraDescription(String oldDescription, Transformation<RowData> inputTransform) {
         ObjectMapper objectMapper = JacksonMapperFactory.createObjectMapper();
         HashMap<Integer, Integer> accessIndexMap = new HashMap<>();

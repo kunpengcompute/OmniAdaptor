@@ -39,13 +39,19 @@ public class ValidateAggOPStrategy extends AbstractValidateOperatorStrategy {
             "JSON_OBJECTAGG",
             "JSON_ARRAYAGG"));
 
-    // Value/element types supported by the native JSON_OBJECTAGG / JSON_ARRAYAGG handlers.
+    // Physical value/element types accepted by the native JSON aggregate handlers.
     private static final List<String> SUPPORT_JSON_VALUE_TYPES = Arrays.asList(
             "VARCHAR(2147483647)", "BIGINT", "INTEGER", "BOOLEAN", "DOUBLE");
+
+    // Original value/element types before Flink applies JSON_STRING.
+    private static final Map<String, List<String>> SUPPORT_JSON_VALUE_INPUT_TYPES = new HashMap<>();
 
     private static final Map<String, List<String>> SUPPORT_AGG_FUNCTION_DATATYPE = new HashMap<>();
 
     static {
+        SUPPORT_JSON_VALUE_INPUT_TYPES.put("JSON_OBJECTAGG", Arrays.asList("CHAR", "VARCHAR", "NULL"));
+        SUPPORT_JSON_VALUE_INPUT_TYPES.put("JSON_ARRAYAGG", Arrays.asList("BIGINT", "CHAR", "VARCHAR", "NULL"));
+
         SUPPORT_AGG_FUNCTION_DATATYPE.put("MAX", Arrays.asList("INTEGER", "BIGINT", "VARCHAR(2147483647)"));
         SUPPORT_AGG_FUNCTION_DATATYPE.put("AVG", Arrays.asList("INTEGER", "BIGINT"));
         SUPPORT_AGG_FUNCTION_DATATYPE.put("COUNT", Arrays.asList("INTEGER", "BIGINT", "VARCHAR(2147483647)"));
@@ -53,8 +59,6 @@ public class ValidateAggOPStrategy extends AbstractValidateOperatorStrategy {
         SUPPORT_AGG_FUNCTION_DATATYPE.put("SUM", Arrays.asList("INTEGER", "BIGINT"));
         SUPPORT_AGG_FUNCTION_DATATYPE.put("SUM0", Collections.singletonList("BIGINT"));
         SUPPORT_AGG_FUNCTION_DATATYPE.put("last_string_value_without_retract", Collections.singletonList("VARCHAR(2147483647)"));
-        SUPPORT_AGG_FUNCTION_DATATYPE.put("JSON_OBJECTAGG", SUPPORT_JSON_VALUE_TYPES);
-        SUPPORT_AGG_FUNCTION_DATATYPE.put("JSON_ARRAYAGG", SUPPORT_JSON_VALUE_TYPES);
     }
 
     private static final List<String> SUPPORT_GROUP_KEY_TYPES = Arrays.asList("BIGINT", "INTEGER", "VARCHAR(2147483647)");
@@ -123,6 +127,11 @@ public class ValidateAggOPStrategy extends AbstractValidateOperatorStrategy {
         for (int aggregateIndex = 0; aggregateIndex < aggregateCalls.size(); aggregateIndex++) {
             Map<String, Object> aggregateCallMap = aggregateCalls.get(aggregateIndex);
             String name = aggregateCallMap.get("name").toString();
+            // Honor the fallback marker emitted by earlier planner versions.
+            if ("INVALID".equals(aggregateCallMap.get("exprType"))) {
+                LOG.info("Aggregate signature is outside the native type whitelist: {}", name);
+                return false;
+            }
             // aggCallName like "MAX($1)","AVG($2)","COUNT($1)"
             String functionName = name.substring(0, name.indexOf("("));
             // some name like "$SUM()" need to delete "$"
@@ -139,31 +148,14 @@ public class ValidateAggOPStrategy extends AbstractValidateOperatorStrategy {
                 return false;
             }
             List<Integer> argIndexes = (ArrayList<Integer>) aggregateCallMap.get("argIndexes");
-            if (inputTypesEmpty || CollectionUtil.isNullOrEmpty(argIndexes)) {
+            List<String> supportedJsonValueTypes = SUPPORT_JSON_VALUE_INPUT_TYPES.get(functionName);
+            if (supportedJsonValueTypes != null) {
+                if (!validateJsonAggregate(functionName, aggregateCallMap, inputTypeList, argIndexes,
+                        supportedJsonValueTypes)) {
+                    return false;
+                }
+            } else if (inputTypesEmpty || CollectionUtil.isNullOrEmpty(argIndexes)) {
                 continue;
-            }
-            if ("JSON_OBJECTAGG".equals(functionName)) {
-                // arg0 = key (must be VARCHAR), arg1 = value (must be a supported JSON value type).
-                if (argIndexes.size() < 2) {
-                    LOG.info("JSON_OBJECTAGG requires KEY and VALUE arguments: {}", name);
-                    return false;
-                }
-                String keyType = inputTypeList.get(argIndexes.get(0));
-                String valueType = inputTypeList.get(argIndexes.get(1));
-                if (!"VARCHAR(2147483647)".equals(keyType)) {
-                    LOG.info("JSON_OBJECTAGG key type {} is not supported (must be VARCHAR).", keyType);
-                    return false;
-                }
-                if (!SUPPORT_JSON_VALUE_TYPES.contains(valueType)) {
-                    LOG.info("JSON_OBJECTAGG value type {} is not supported.", valueType);
-                    return false;
-                }
-            } else if ("JSON_ARRAYAGG".equals(functionName)) {
-                String itemType = inputTypeList.get(argIndexes.get(0));
-                if (!SUPPORT_JSON_VALUE_TYPES.contains(itemType)) {
-                    LOG.info("JSON_ARRAYAGG item type {} is not supported.", itemType);
-                    return false;
-                }
             } else {
                 int argIndex = argIndexes.get(0);
                 String argType = stripNotNull(inputTypeList.get(argIndex));
@@ -195,5 +187,34 @@ public class ValidateAggOPStrategy extends AbstractValidateOperatorStrategy {
         // if function support,then validate dataTypes
         List<List<String>> dataTypesList = new ArrayList<>(getDataTypes(operatorInfoMap, "inputTypes", "outputTypes"));
         return validateDataTypes(dataTypesList);
+    }
+
+    private static boolean validateJsonAggregate(String functionName, Map<String, Object> aggregateCall,
+            List<String> inputTypes, List<Integer> argIndexes, List<String> supportedValueInputTypes) {
+        boolean objectAgg = "JSON_OBJECTAGG".equals(functionName);
+        int argCount = objectAgg ? 2 : 1;
+        if (CollectionUtil.isNullOrEmpty(inputTypes) || argIndexes == null || argIndexes.size() != argCount) {
+            LOG.info("{} requires {} input arguments.", functionName, argCount);
+            return false;
+        }
+        if (objectAgg && !"VARCHAR(2147483647)".equals(inputTypes.get(argIndexes.get(0)))) {
+            LOG.info("JSON_OBJECTAGG requires a VARCHAR key.");
+            return false;
+        }
+        String physicalValueType = inputTypes.get(argIndexes.get(argCount - 1));
+        if (!SUPPORT_JSON_VALUE_TYPES.contains(physicalValueType)) {
+            LOG.info("{} physical value type {} is not supported.", functionName, physicalValueType);
+            return false;
+        }
+        // A missing field comes from an older plan. A present null means the planner could not
+        // recover the original type and must fall back.
+        if (aggregateCall.containsKey("jsonValueInputType")) {
+            Object valueInputType = aggregateCall.get("jsonValueInputType");
+            if (!supportedValueInputTypes.contains(valueInputType)) {
+                LOG.info("{} original value type {} is not supported.", functionName, valueInputType);
+                return false;
+            }
+        }
+        return true;
     }
 }

@@ -12,6 +12,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ValidateAggOPStrategyTest {
+    private static final String STRING_TYPE = "VARCHAR(2147483647)";
+
     private final ValidateAggOPStrategy strategy = new ValidateAggOPStrategy();
 
     @Test
@@ -25,16 +27,62 @@ class ValidateAggOPStrategyTest {
         assertFalse(strategy.executeValidateOperator(countDescription("BOOLEAN")));
     }
 
-    private static Map<String, Object> countDescription(String inputType) {
-        Map<String, Object> count = new HashMap<>();
-        count.put("name", "COUNT($1)");
-        count.put("argIndexes", new ArrayList<>(Collections.singletonList(1)));
+    @Test
+    void checksOriginalJsonArrayItemType() {
+        Map<String, Object> call = aggregateCall("JSON_ARRAYAGG_ABSENT_ON_NULL($1)", 1);
+        Map<String, Object> description = aggregateDescription(call, "BIGINT", STRING_TYPE);
 
+        call.put("jsonValueInputType", "BIGINT");
+        assertTrue(strategy.executeValidateOperator(description));
+
+        call.put("jsonValueInputType", "TIMESTAMP_WITHOUT_TIME_ZONE");
+        assertFalse(strategy.executeValidateOperator(description));
+        call.put("jsonValueInputType", "TIMESTAMP_WITH_LOCAL_TIME_ZONE");
+        assertFalse(strategy.executeValidateOperator(description));
+        call.put("jsonValueInputType", null);
+        assertFalse(strategy.executeValidateOperator(description));
+    }
+
+    @Test
+    void checksOriginalJsonObjectValueAndPhysicalKeyTypes() {
+        Map<String, Object> call = aggregateCall("JSON_OBJECTAGG_NULL_ON_NULL($0, $1)", 0, 1);
+        Map<String, Object> description = aggregateDescription(call, STRING_TYPE, STRING_TYPE);
+
+        call.put("jsonValueInputType", "VARCHAR");
+        assertTrue(strategy.executeValidateOperator(description));
+        assertFalse(strategy.executeValidateOperator(aggregateDescription(call, "BIGINT", STRING_TYPE)));
+        call.put("jsonValueInputType", "INTEGER");
+        assertFalse(strategy.executeValidateOperator(description));
+    }
+
+    @Test
+    void supportsLegacyJsonAggregateMetadata() {
+        Map<String, Object> call = aggregateCall("JSON_OBJECTAGG_NULL_ON_NULL($0, $1)", 0, 1);
+        Map<String, Object> description = aggregateDescription(call, STRING_TYPE, "INTEGER");
+        assertTrue(strategy.executeValidateOperator(description));
+        call.put("exprType", "INVALID");
+        assertFalse(strategy.executeValidateOperator(description));
+    }
+
+    private static Map<String, Object> countDescription(String inputType) {
+        Map<String, Object> description = aggregateDescription(aggregateCall("COUNT($1)", 1), "BIGINT", inputType);
+        description.put("outputTypes", new ArrayList<>(Arrays.asList("BIGINT", "BIGINT")));
+        return description;
+    }
+
+    private static Map<String, Object> aggregateCall(String name, Integer... argIndexes) {
+        Map<String, Object> call = new HashMap<>();
+        call.put("name", name);
+        call.put("argIndexes", new ArrayList<>(Arrays.asList(argIndexes)));
+        return call;
+    }
+
+    private static Map<String, Object> aggregateDescription(Map<String, Object> call, String... inputTypes) {
         Map<String, Object> description = new HashMap<>();
         description.put("aggInfoList", Collections.singletonMap(
-                "aggregateCalls", new ArrayList<>(Collections.singletonList(count))));
-        description.put("inputTypes", new ArrayList<>(Arrays.asList("BIGINT", inputType)));
-        description.put("outputTypes", new ArrayList<>(Arrays.asList("BIGINT", "BIGINT")));
+                "aggregateCalls", new ArrayList<>(Collections.singletonList(call))));
+        description.put("inputTypes", new ArrayList<>(Arrays.asList(inputTypes)));
+        description.put("outputTypes", new ArrayList<>(Collections.singletonList(STRING_TYPE)));
         description.put("grouping", new ArrayList<>(Collections.singletonList(0)));
         return description;
     }

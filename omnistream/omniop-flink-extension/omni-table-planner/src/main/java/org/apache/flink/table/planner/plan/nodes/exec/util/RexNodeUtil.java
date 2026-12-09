@@ -673,6 +673,10 @@ public class RexNodeUtil {
         Map<String, Object> jsonMap = new LinkedHashMap<>();
         if (rexNode instanceof RexCall) {
             RexCall rexCall = (RexCall) rexNode;
+            if (!ExpressionTypeWhitelist.supportsScalarCall(rexCall)) {
+                LOG.info("Expression signature is outside the native type whitelist: {}", rexCall);
+                return invalidExpression();
+            }
             List<RexNode> operands = rexCall.getOperands();
             // Flink materializes a time attribute with REINTERPRET when a Calc
             // also creates proctime. Equal timestamp type/precision preserves

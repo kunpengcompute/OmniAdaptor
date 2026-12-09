@@ -62,17 +62,19 @@ public class ExpressionTypeWhitelistTest {
     @Test
     public void castToStringRejectsOnlyTheUnsupportedSignaturesInScope() {
         RexCall boolToString = call(string, SqlStdOperatorTable.CAST, input(bool));
-        assertExpression("INVALID", boolToString);
+        assertEquals("flink_boolean_to_string", RexNodeUtil.buildJsonMap(boolToString).get("function_name"));
+        assertTrue(ExpressionTypeWhitelist.supportsScalarCall(call(string, SqlStdOperatorTable.CAST,
+                input(types.createSqlType(SqlTypeName.TIMESTAMP_WITH_LOCAL_TIME_ZONE, 3)))));
         assertExpression("INVALID", call(string, SqlStdOperatorTable.CAST,
-                input(types.createSqlType(SqlTypeName.TIMESTAMP_WITH_LOCAL_TIME_ZONE, 3))));
+                input(types.createSqlType(SqlTypeName.TIMESTAMP_WITH_LOCAL_TIME_ZONE, 6))));
         assertExpression("FUNCTION", call(string, SqlStdOperatorTable.CAST, input(integer)));
         assertTrue(ExpressionTypeWhitelist.supportsScalarCall(
                 call(types.createSqlType(SqlTypeName.CHAR, 5), SqlStdOperatorTable.CAST, input(bool))));
 
         RexCall concatWs = call(string, FlinkSqlOperatorTable.CONCAT_WS, builder.makeLiteral("|"), boolToString);
         RexCall concat = call(string, SqlStdOperatorTable.CONCAT, boolToString, builder.makeLiteral("-"));
-        assertInvalidArgument(concatWs, 1);
-        assertInvalidArgument(concat, 0);
+        assertBooleanToStringArgument(concatWs, 1);
+        assertBooleanToStringArgument(concat, 0);
     }
 
     @Test
@@ -91,7 +93,10 @@ public class ExpressionTypeWhitelistTest {
 
     @Test
     public void temporalCallsUseThePilotSignatures() {
-        assertExpression("INVALID", call(bigint, FlinkSqlOperatorTable.UNIX_TIMESTAMP));
+        Map<String, Object> noArg = RexNodeUtil.buildJsonMap(call(bigint, FlinkSqlOperatorTable.UNIX_TIMESTAMP));
+        assertEquals("flink_unix_timestamp", noArg.get("function_name"));
+        assertTrue(((List<?>) noArg.get("arguments")).isEmpty());
+        assertExpression("INVALID", call(bigint, FlinkSqlOperatorTable.UNIX_TIMESTAMP, input(bigint)));
         assertTrue(ExpressionTypeWhitelist.supportsScalarCall(
                 call(bigint, FlinkSqlOperatorTable.UNIX_TIMESTAMP, input(string))));
         assertTrue(ExpressionTypeWhitelist.supportsScalarCall(call(bigint, FlinkSqlOperatorTable.UNIX_TIMESTAMP,
@@ -116,8 +121,8 @@ public class ExpressionTypeWhitelistTest {
         assertEquals(call.toString(), expected, RexNodeUtil.buildJsonMap(call).get("exprType"));
     }
 
-    private static void assertInvalidArgument(RexCall call, int index) {
+    private static void assertBooleanToStringArgument(RexCall call, int index) {
         List<?> arguments = (List<?>) RexNodeUtil.buildJsonMap(call).get("arguments");
-        assertEquals("INVALID", ((Map<?, ?>) arguments.get(index)).get("exprType"));
+        assertEquals("flink_boolean_to_string", ((Map<?, ?>) arguments.get(index)).get("function_name"));
     }
 }

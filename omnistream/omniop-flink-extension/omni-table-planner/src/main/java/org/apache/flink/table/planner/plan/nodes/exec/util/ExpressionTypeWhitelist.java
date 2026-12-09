@@ -61,6 +61,7 @@ final class ExpressionTypeWhitelist {
         // those signatures NS, even when the format literal is one of the supported patterns.
         SCALAR_SIGNATURES.put("DATE_FORMAT", Collections.emptyList());
         SCALAR_SIGNATURES.put("UNIX_TIMESTAMP", Arrays.asList(
+                call -> call.getOperands().isEmpty(),
                 call -> matchesOperands(call, ExpressionTypeWhitelist::isString),
                 call -> matchesOperands(call, ExpressionTypeWhitelist::isString, ExpressionTypeWhitelist::isString)));
     }
@@ -91,7 +92,7 @@ final class ExpressionTypeWhitelist {
 
     private static boolean isEqualityType(RelDataType type) {
         return isOrderingType(type) || type.getSqlTypeName() == SqlTypeName.BOOLEAN
-                || (type.getSqlTypeName() == SqlTypeName.TIMESTAMP_WITH_LOCAL_TIME_ZONE && type.getPrecision() == 3);
+                || isTimestampLtz3(type);
     }
 
     private static boolean isOrderingType(RelDataType type) {
@@ -100,9 +101,13 @@ final class ExpressionTypeWhitelist {
     }
 
     private static boolean canCastToString(RelDataType type) {
-        return isString(type) || isMillisecondTimestamp(type)
+        return isString(type) || isMillisecondTimestamp(type) || isTimestampLtz3(type)
                 || hasType(type, SqlTypeName.BIGINT, SqlTypeName.INTEGER, SqlTypeName.DECIMAL,
-                        SqlTypeName.DATE, SqlTypeName.DOUBLE);
+                        SqlTypeName.DATE, SqlTypeName.DOUBLE, SqlTypeName.BOOLEAN);
+    }
+
+    private static boolean isTimestampLtz3(RelDataType type) {
+        return type.getSqlTypeName() == SqlTypeName.TIMESTAMP_WITH_LOCAL_TIME_ZONE && type.getPrecision() == 3;
     }
 
     private static boolean isMillisecondTimestamp(RelDataType type) {

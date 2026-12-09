@@ -157,7 +157,7 @@ public class OmniCreditBasedSequenceNumberingViewReader
             nativeCreditBasedSequenceNumberingViewReaderRef = createNativeCreditBasedSequenceNumberingViewReader(
                     nativeTaskRef, statusAddress, partitionId, subPartitionIndex, downStreamIsNative);
             if (nativeCreditBasedSequenceNumberingViewReaderRef == -1) {
-                LOG.error("create nativeCreditBasedSequenceNumberingViewReader failed");
+                LOG.error("create nativeCreditBasedSequenceNumberingViewReader failed, please check the native log.");
                 throw new PartitionNotFoundException(resultPartitionId);
             }
             LOG.info("requestSubpartitionView for task: {} ## {} create result = {},{}",

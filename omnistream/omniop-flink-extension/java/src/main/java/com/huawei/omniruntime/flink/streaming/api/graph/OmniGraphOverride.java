@@ -791,7 +791,8 @@ public final class OmniGraphOverride {
                 String partitionName = edge.getPartitioner().getClass().getSimpleName();
                 LOG.info("Partition strategy for node {}: {}", node.getOperatorName(), partitionName);
                 if (!VALID_PARTITION_NAMES.contains(partitionName)) {
-                    LOG.info("validatePartitionStrategy for the operation {} is false ", operatorName);
+                    LOG.info("Operator {} falls back to stock Flink: partitioner {} is not supported by OmniStream",
+                            operatorName, partitionName);
                     result = false;
                     LOG.info("validateVertexChainInfoForOmniTask chainInfo of vertex ID {} is {}",
                             vertexID, result);
@@ -802,6 +803,8 @@ public final class OmniGraphOverride {
                     supportTaskFallback = false;
                 }
             } else {
+                LOG.info("Operator {} falls back to stock Flink: output edge to node {} has no partitioner",
+                        operatorName, edge.getTargetId());
                 return true;
             }
         }
@@ -1010,9 +1013,9 @@ public final class OmniGraphOverride {
         int firstOwnTypeIndex = inputTypeList.size() - countTypesOf(typeSerializerOut);
         boolean supportedByThisSource = true;
         for (int typeIndex = 0; typeIndex < inputTypeList.size(); typeIndex++) {
-            String type = inputTypeList.get(typeIndex);
+            String originalType = inputTypeList.get(typeIndex);
             boolean ownType = typeIndex >= firstOwnTypeIndex;
-            type = AbstractValidateOperatorStrategy.stripNotNull(type);
+            String type = AbstractValidateOperatorStrategy.stripNotNull(originalType);
             if (type.matches("^DECIMAL64\\([^)]*\\)$")) {
                 type = "DECIMAL64";
                 LOG.info("converted to DECIMAL64");
@@ -1039,6 +1042,9 @@ public final class OmniGraphOverride {
                     && !isCsvFileSource(node)) {
                 LOG.info("source {} admits {} only through filesystem+csv, falls back", operatorName, type);
                 supportedByThisSource = false;
+            } else if (ownType && !supportedByThisSource) {
+                LOG.info("Source {} falls back to stock Flink: output column {} has unsupported type '{}'",
+                        operatorName, typeIndex - firstOwnTypeIndex, originalType);
             }
             if (!supportedByThisSource) {
                 break;
@@ -1144,7 +1150,7 @@ public final class OmniGraphOverride {
         String operatorDescription = node.getOperatorDescription();
         StreamOperatorFactory<?> operatorFactory = node.getOperatorFactory();
         if (isSource(operatorName)) {
-            return validateSource(operatorDescription, operatorFactory);
+            return validateSource(operatorName, operatorDescription, operatorFactory);
         } else if (isSink(operatorName)) {
             return validateSink(operatorName, operatorDescription, operatorFactory);
         } else if (isConstraintEnforcer(operatorName)) {
@@ -1187,8 +1193,13 @@ public final class OmniGraphOverride {
     }
 
     static boolean supportsSortLimitRuntime(StreamGraph graph, int parallelism, Object processFunction) {
-        if (parallelism != 1 || "compatible".equals(graph.getConfiguration()
+        if (parallelism != 1) {
+            LOG.info("SortLimit falls back to stock Flink: parallelism is {}, expected 1", parallelism);
+            return false;
+        }
+        if ("compatible".equals(graph.getConfiguration()
                 .get(OmniRecoveryOptions.RECOVERY_SAVEPOINT_FORMAT_OPTION))) {
+            LOG.info("SortLimit falls back to stock Flink: compatible savepoint format is not supported by OmniStream");
             return false;
         }
         // These two strategies persist lists of rows in MapState. Heap checkpoints
@@ -1196,7 +1207,16 @@ public final class OmniGraphOverride {
         if (isCheckpointingEnabled(graph) && ("AppendOnlyTopNFunction".equals(processFunction)
                 || "RetractableTopNFunction".equals(processFunction))) {
             StateBackend backend = graph.getStateBackend();
-            return backend != null && !(backend instanceof HashMapStateBackend);
+            if (backend == null) {
+                LOG.info("SortLimit falls back to stock Flink: checkpointing is enabled for {}, "
+                        + "but the state backend is not resolved", processFunction);
+                return false;
+            }
+            if (backend instanceof HashMapStateBackend) {
+                LOG.info("SortLimit falls back to stock Flink: {} does not support checkpoint recovery "
+                        + "with HashMapStateBackend", processFunction);
+                return false;
+            }
         }
         return true;
     }
@@ -1641,6 +1661,10 @@ public final class OmniGraphOverride {
         }
         Sink sink = ((SinkWriterOperatorFactory) operatorFactory).getSink();
         if (!sink.getClass().getSimpleName().equals("KafkaSink")) {
+            if (upsert) {
+                LOG.info("Sink {} falls back to stock Flink: upsert mode requires KafkaSink, got {}",
+                        operatorName, sink.getClass().getSimpleName());
+            }
             return !upsert;
         }
         Object recordSerializer = ReflectionUtils.retrievePrivateField(sink, "recordSerializer");
@@ -1648,19 +1672,31 @@ public final class OmniGraphOverride {
                 .retrievePrivateField(recordSerializer, "valueSerialization");
         if (valueSerialization == null
                 || !"JsonRowDataSerializationSchema".equals(valueSerialization.getClass().getSimpleName())) {
+            LOG.info("Sink {} falls back to stock Flink: Kafka value serializer must be "
+                            + "JsonRowDataSerializationSchema, got {}",
+                    operatorName, valueSerialization == null ? null : valueSerialization.getClass().getSimpleName());
             return false;
         }
         if (!upsert) {
             return true;
         }
         Object keySerialization = ReflectionUtils.retrievePrivateField(recordSerializer, "keySerialization");
-        return keySerialization != null
+        boolean supported = keySerialization != null
                 && "JsonRowDataSerializationSchema".equals(keySerialization.getClass().getSimpleName())
                 && Boolean.FALSE.equals(ReflectionUtils.retrievePrivateField(recordSerializer, "hasMetadata"))
                 && ReflectionUtils.retrievePrivateField(recordSerializer, "partitioner") == null
                 && validateUpsertKafkaSerialization(keySerialization)
-                && validateUpsertKafkaSerialization(valueSerialization)
-                && validateUpsertKafkaKey(toJsonMap(description), "physicalTypes");
+                && validateUpsertKafkaSerialization(valueSerialization);
+        if (!supported) {
+            LOG.info("Sink {} falls back to stock Flink: unsupported upsert Kafka serialization options, "
+                    + "metadata, or partitioner", operatorName);
+            return false;
+        }
+        if (!validateUpsertKafkaKey(toJsonMap(description), "physicalTypes")) {
+            LOG.info("Sink {} falls back to stock Flink: unsupported upsert Kafka key columns", operatorName);
+            return false;
+        }
+        return true;
     }
 
     private static boolean validateUpsertKafkaSerialization(Object schema) {
@@ -1669,7 +1705,8 @@ public final class OmniGraphOverride {
                 && Boolean.FALSE.equals(ReflectionUtils.retrievePrivateField(schema, "encodeDecimalAsPlainNumber"));
     }
 
-    private static boolean validateSource(String operatorDescription, StreamOperatorFactory operatorFactory) {
+    private static boolean validateSource(String operatorName, String operatorDescription,
+                                          StreamOperatorFactory operatorFactory) {
         if (!isSourceSupportNative) {
             return false;
         }
@@ -1679,7 +1716,11 @@ public final class OmniGraphOverride {
         // within the native VALUES whitelist; otherwise fall back to Flink.
         if (operatorFactory instanceof SimpleInputFormatOperatorFactory) {
             Map<String, Object> jsonMap = toJsonMap(operatorDescription);
-            return jsonMap != null && new ValidateValuesOPStrategy().executeValidateOperator(jsonMap);
+            if (jsonMap == null) {
+                LOG.info("Source {} falls back to stock Flink: invalid VALUES source description", operatorName);
+                return false;
+            }
+            return new ValidateValuesOPStrategy().executeValidateOperator(jsonMap);
         }
         if (!operatorDescription.contains("originDescription")) {
             return true;
@@ -1689,11 +1730,13 @@ public final class OmniGraphOverride {
          * Check if jsonMap is null to prevent NullPointerException
          */
         if (jsonMap == null) {
+            LOG.info("Source {} falls back to stock Flink: invalid source description", operatorName);
             return false;
         }
-        if (!jsonMap.containsKey("deserializationSchema")
-                || !(jsonMap.get("deserializationSchema") instanceof String)
-                || !SUPPORT_KAFKA_SCHEMA_TYPE.contains((String) jsonMap.get("deserializationSchema"))) {
+        Object deserializationSchema = jsonMap.get("deserializationSchema");
+        if (!(deserializationSchema instanceof String) || !SUPPORT_KAFKA_SCHEMA_TYPE.contains(deserializationSchema)) {
+            LOG.info("Source {} falls back to stock Flink: unsupported Kafka deserialization schema {}",
+                    operatorName, deserializationSchema);
             return false;
         }
         boolean isDebezium = "DebeziumJsonDeserializationSchema"
@@ -1713,14 +1756,20 @@ public final class OmniGraphOverride {
         } else if (!jsonMap.containsKey("hasMetadata")
                 || !(jsonMap.get("hasMetadata") instanceof Boolean)
                 || (Boolean) jsonMap.get("hasMetadata")) {
+            LOG.info("Source {} falls back to stock Flink: Kafka hasMetadata must be false, got {}",
+                    operatorName, jsonMap.get("hasMetadata"));
             return false;
         }
         Object watermarkStrategy = jsonMap.get("watermarkStrategy");
         if (!(watermarkStrategy instanceof String) || ((String) watermarkStrategy).isEmpty()) {
+            LOG.info("Source {} falls back to stock Flink: Kafka watermarkStrategy is missing or invalid", operatorName);
             return false;
         }
-        return !Boolean.TRUE.equals(jsonMap.get("upsertMode"))
-                || validateUpsertKafkaKey(jsonMap, "outputTypes");
+        if (Boolean.TRUE.equals(jsonMap.get("upsertMode")) && !validateUpsertKafkaKey(jsonMap, "outputTypes")) {
+            LOG.info("Source {} falls back to stock Flink: unsupported upsert Kafka key columns", operatorName);
+            return false;
+        }
+        return true;
     }
 
     /**

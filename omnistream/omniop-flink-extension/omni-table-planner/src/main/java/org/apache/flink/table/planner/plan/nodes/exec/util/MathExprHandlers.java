@@ -107,7 +107,7 @@ final class MathExprHandlers {
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.ABS, "abs");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.LOG, "flink_log");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.LOG2, "flink_log2");
-        RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.LOG10, "log10");
+        RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.LOG10, "flink_log10");
 
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.ROUND, MathExprHandlers::handleRound);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.GREATEST, RexNodeUtil::handleSimpleFunction);

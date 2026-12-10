@@ -212,10 +212,13 @@ public class ValidateOverAggOPStrategy extends AbstractValidateOperatorStrategy 
             // MinMaxFunction has no retract implementation (Java uses
             // MaxWithRetract/MinWithRetract there), so a bounded MAX/MIN
             // would silently keep a stale value after eviction. The unbounded
-            // frame never retracts, so MAX/MIN stay valid there. Mirrors the
-            // planner's isNativeEligible gate and the C++ bounded operators'
-            // construction-time rejection (2026-11-25 review).
-            if ((rowsBoundedFrame || rangeBoundedFrame)
+            // frame never retracts, so MAX/MIN stay valid there. This applies
+            // to EVERY bounded marker - processing time and event time alike:
+            // the planner's isNativeEligible gate is bound to the frame shape
+            // (ROWS/RANGE) and rejects both, so this defense-in-depth check
+            // must stay in sync with it (mirrors the C++ bounded operators'
+            // construction-time rejection; 2026-11-25 / 2026-12-10 reviews).
+            if ((rowsBoundedFrame || rangeBoundedFrame || rowTimeRowsBoundedFrame || rowTimeRangeBoundedFrame)
                     && ("MAX".equals(functionName) || "MIN".equals(functionName))) {
                 LOG.info("OverAggregate bounded frames do not support MAX/MIN (no native retract): {}", name);
                 return false;

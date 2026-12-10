@@ -129,9 +129,6 @@ public class RexNodeUtil {
         specialOperatorMap.put("IFNULL", SpecialExprType.COALESCE);
         specialOperatorMap.put("TYPEOF", SpecialExprType.TYPEOF);
         specialOperatorMap.put("EXP", SpecialExprType.EXP);
-        specialOperatorMap.put("LOG", SpecialExprType.LOG);
-        specialOperatorMap.put("LOG2", SpecialExprType.LOG2);
-        specialOperatorMap.put("LOG10", SpecialExprType.LOG10);
         specialOperatorMap.put("REGEXP", SpecialExprType.REGEXP);
         specialOperatorMap.put("RLIKE", SpecialExprType.REGEXP);
         specialOperatorMap.put("TIMESTAMP", SpecialExprType.TIMESTAMP);
@@ -148,8 +145,6 @@ public class RexNodeUtil {
         // Map SpecialExprType to the OmniOperatorJIT C++ registered function_name.
         // Used by the generic FUNCTION case that forwards all operands as arguments.
         simpleFunctionNameMap.put(SpecialExprType.EXP, "exp");
-        simpleFunctionNameMap.put(SpecialExprType.LOG2, "flink_log2");
-        simpleFunctionNameMap.put(SpecialExprType.LOG10, "log10");
         simpleFunctionNameMap.put(SpecialExprType.REGEXP, "RLike");
         simpleFunctionNameMap.put(SpecialExprType.SQRT, "sqrt");
         simpleFunctionNameMap.put(SpecialExprType.IS_DIGIT, "is_digit");
@@ -190,9 +185,6 @@ public class RexNodeUtil {
         specialHandlerMap.put(SpecialExprType.CAST, RexNodeUtil::handleCast);
         specialHandlerMap.put(SpecialExprType.TYPEOF, RexNodeUtil::handleTypeOf);
         specialHandlerMap.put(SpecialExprType.EXP, RexNodeUtil::handleSimpleFunction);
-        specialHandlerMap.put(SpecialExprType.LOG, RexNodeUtil::handleLogFunction);
-        specialHandlerMap.put(SpecialExprType.LOG2, RexNodeUtil::handleSimpleFunction);
-        specialHandlerMap.put(SpecialExprType.LOG10, RexNodeUtil::handleSimpleFunction);
         specialHandlerMap.put(SpecialExprType.REGEXP, RexNodeUtil::handleSimpleFunction);
         specialHandlerMap.put(SpecialExprType.TIMESTAMP, RexNodeUtil::handleTimestamp);
         specialHandlerMap.put(SpecialExprType.SQRT, RexNodeUtil::handleSimpleFunction);
@@ -205,8 +197,6 @@ public class RexNodeUtil {
         DateTimeExprHandlers.register();
         MathExprHandlers.register();
         JsonExprHandlers.register();
-        // LOG2 handler
-        specialHandlerMap.put(SpecialExprType.LOG2, RexNodeUtil::handleSimpleFunction);
         // IS_DIGIT uses the shared FUNCTION-forwarding handler
         specialHandlerMap.put(SpecialExprType.IS_DIGIT, RexNodeUtil::handleSimpleFunction);
         // ENCODE handler
@@ -1797,27 +1787,6 @@ public class RexNodeUtil {
         setDataType(rexCall, jsonMap, "returnType");
         normalizeCharToVarchar(jsonMap);
         jsonMap.put("function_name", simpleFunctionNameMap.get(specialType));
-        List<Map<String, Object>> simpleArgList = new ArrayList<>();
-        for (int i = 0; i < operands.size(); i++) {
-            Map<String, Object> argMap = buildJsonMap(operands.get(i));
-            normalizeCharToVarchar(argMap);
-            simpleArgList.add(argMap);
-        }
-        jsonMap.put("arguments", simpleArgList);
-        return jsonMap;
-    }
-
-    /**
-     * Handle LOG function which has two forms:
-     * - LOG(n) with 1 argument: natural logarithm, maps to "ln"
-     * - LOG(base, n) with 2 arguments: logarithm with specified base, maps to "flink_log"
-     */
-    static Map<String, Object> handleLogFunction(RexCall rexCall, List<RexNode> operands,
-            Map<String, Object> jsonMap, SpecialExprType specialType) {
-        jsonMap.put("exprType", "FUNCTION");
-        setDataType(rexCall, jsonMap, "returnType");
-        String functionName = operands.size() == 1 ? "ln" : "flink_log";
-        jsonMap.put("function_name", functionName);
         List<Map<String, Object>> simpleArgList = new ArrayList<>();
         for (int i = 0; i < operands.size(); i++) {
             Map<String, Object> argMap = buildJsonMap(operands.get(i));

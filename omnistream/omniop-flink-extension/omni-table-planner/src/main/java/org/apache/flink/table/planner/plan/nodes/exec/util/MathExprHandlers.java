@@ -76,6 +76,9 @@ final class MathExprHandlers {
         RexNodeUtil.specialOperatorMap.put("LN", SpecialExprType.LN);
         RexNodeUtil.specialOperatorMap.put("ABS", SpecialExprType.ABS);
         RexNodeUtil.specialOperatorMap.put("POWER", SpecialExprType.POWER);
+        RexNodeUtil.specialOperatorMap.put("LOG", SpecialExprType.LOG);
+        RexNodeUtil.specialOperatorMap.put("LOG2", SpecialExprType.LOG2);
+        RexNodeUtil.specialOperatorMap.put("LOG10", SpecialExprType.LOG10);
 
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.ROUND, "round");
         // "flink_" prefixed natives exist where Flink semantics diverge from Spark's:
@@ -102,6 +105,9 @@ final class MathExprHandlers {
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.RAND_INTEGER, "rand_integer");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.TRUNCATE, "truncate");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.ABS, "abs");
+        RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.LOG, "flink_log");
+        RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.LOG2, "flink_log2");
+        RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.LOG10, "flink_log10");
 
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.ROUND, MathExprHandlers::handleRound);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.GREATEST, RexNodeUtil::handleSimpleFunction);
@@ -130,6 +136,9 @@ final class MathExprHandlers {
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.LN, MathExprHandlers::handleLn);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.ABS, RexNodeUtil::handleSimpleFunction);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.POWER, MathExprHandlers::handlePower);
+        RexNodeUtil.specialHandlerMap.put(SpecialExprType.LOG, MathExprHandlers::handleLogMath);
+        RexNodeUtil.specialHandlerMap.put(SpecialExprType.LOG2, MathExprHandlers::handleLogMath);
+        RexNodeUtil.specialHandlerMap.put(SpecialExprType.LOG10, MathExprHandlers::handleLogMath);
     }
 
     static Map<String, Object> handleFloor(RexCall rexCall, List<RexNode> operands,
@@ -260,6 +269,28 @@ final class MathExprHandlers {
         if (specialType == SpecialExprType.ATAN2 && args.stream()
                 .allMatch(arg -> nativeTypeId(arg) == RexNodeUtil.RexTypeToIdMap.get("DOUBLE"))) {
             result.put("function_name", "flink_atan2");
+        }
+        return result;
+    }
+
+    /**
+     * Handle LOG / LOG2 / LOG10. Builds the descriptor via {@link RexNodeUtil#handleSimpleFunction}
+     * (function name taken from simpleFunctionNameMap), then wraps every non-DOUBLE argument in
+     * CAST(... AS DOUBLE) because the native registry only provides DOUBLE overloads.
+     * LOG(x) with a single argument is the natural logarithm and maps to "ln".
+     */
+    static Map<String, Object> handleLogMath(RexCall rexCall, List<RexNode> operands,
+            Map<String, Object> jsonMap, SpecialExprType specialType) {
+        Map<String, Object> result = RexNodeUtil.handleSimpleFunction(rexCall, operands, jsonMap, specialType);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> args = (List<Map<String, Object>>) result.get("arguments");
+        for (int i = 0; i < args.size(); i++) {
+            if (nativeTypeId(args.get(i)) != RexNodeUtil.RexTypeToIdMap.get("DOUBLE")) {
+                args.set(i, castArgToDouble(args.get(i)));
+            }
+        }
+        if (specialType == SpecialExprType.LOG && operands.size() == 1) {
+            result.put("function_name", "ln");
         }
         return result;
     }

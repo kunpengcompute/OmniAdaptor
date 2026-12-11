@@ -113,10 +113,10 @@ public class ValidateCalcOPStrategy extends AbstractValidateOperatorStrategy {
         List<String> inputTypes;
         if (operatorInfoMap.containsKey("inputTypes")) {
             inputTypes = (List<String>) operatorInfoMap.get("inputTypes");
-            inputSize = inputTypes.size();
-            if (CollectionUtil.isNullOrEmpty(inputTypes)) {
+            if (inputTypes == null) {
                 return false;
             }
+            inputSize = inputTypes.size();
         } else {
             LOG.info("Missing inputTypes field.");
             return false;
@@ -143,6 +143,11 @@ public class ValidateCalcOPStrategy extends AbstractValidateOperatorStrategy {
             return false;
         }
 
+        // Projection pushdown can remove all source columns for a constant SELECT.
+        if (inputSize == 0 && (operatorInfoMap.get("condition") != null
+                || !indicesList.stream().allMatch(expr -> "LITERAL".equals(expr.get("exprType"))))) {
+            return false;
+        }
         for (Map<String, Object> indexmap : indicesList) {
             if (!validateCalcProjectionExpr(indexmap, inputSize)) {
                 return false;
@@ -188,13 +193,12 @@ public class ValidateCalcOPStrategy extends AbstractValidateOperatorStrategy {
         return true;
     }
 
-    private static boolean isLongTypedExpression(Object expression) {
+    private static boolean hasType(Object expression, Object typeId) {
         if (!(expression instanceof Map)) {
             return false;
         }
         Map<?, ?> expressionMap = (Map<?, ?>) expression;
-        return RexTypeToIdMap.get("BIGINT").equals(expressionMap.get("dataType"))
-                || RexTypeToIdMap.get("BIGINT").equals(expressionMap.get("returnType"));
+        return typeId.equals(expressionMap.get("dataType")) || typeId.equals(expressionMap.get("returnType"));
     }
 
     private static boolean isIntervalTypeId(Object typeId) {
@@ -231,15 +235,21 @@ public class ValidateCalcOPStrategy extends AbstractValidateOperatorStrategy {
     }
 
     private static boolean validateTimestampDayTimeFunction(Map<String, Object> exprMap) {
-        if (!RexTypeToIdMap.get("BIGINT").equals(exprMap.get("returnType"))) {
-            return false;
-        }
         Object argumentsObject = exprMap.get("arguments");
         if (!(argumentsObject instanceof List)) {
             return false;
         }
         List<?> arguments = (List<?>) argumentsObject;
-        if (arguments.size() != 2 || !isLongTypedExpression(arguments.get(0))) {
+        if (arguments.size() != 2) {
+            return false;
+        }
+        Object longId = RexTypeToIdMap.get("BIGINT");
+        Object dateId = RexTypeToIdMap.get("INTEGER"); // DATE is encoded as epoch days.
+        Object result = exprMap.get("returnType");
+        boolean timestamp = hasType(arguments.get(0), longId) && longId.equals(result);
+        boolean datePlus = DATETIME_PLUS_DAY_TIME.equals(exprMap.get("function_name"))
+                && hasType(arguments.get(0), dateId) && (dateId.equals(result) || longId.equals(result));
+        if (!timestamp && !datePlus) {
             return false;
         }
         if (!(arguments.get(1) instanceof Map)) {

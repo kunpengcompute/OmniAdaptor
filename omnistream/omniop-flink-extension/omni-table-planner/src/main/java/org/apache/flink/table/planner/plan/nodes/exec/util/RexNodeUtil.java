@@ -692,8 +692,34 @@ public class RexNodeUtil {
             if (rexCall.getKind() == SqlKind.AS) {
                 return buildJsonMap(operands.get(0));
             }
+            if (rexCall.getKind() == SqlKind.REINTERPRET && operands.size() == 1
+                    && rexCall.getType().getSqlTypeName() == SqlTypeName.BIGINT
+                    && operands.get(0) instanceof RexCall && isDayTimeIntervalType(operands.get(0))) {
+                // TIMESTAMPDIFF represents the elapsed interval as signed epoch milliseconds.
+                RexCall difference = (RexCall) operands.get(0);
+                if (difference.getKind() == SqlKind.MINUS && difference.getOperands().size() == 2
+                        && difference.getOperands().stream().allMatch(
+                                t -> isTimestampType(t) && hasSupportedTimestampPrecision(t))
+                        && difference.getOperands().get(0).getType().getSqlTypeName()
+                                == difference.getOperands().get(1).getType().getSqlTypeName()) {
+                    return buildBinaryJson(RexTypeToIdMap.get("BIGINT"), BinaryExprType.SUBTRACT,
+                            buildJsonMap(difference.getOperands().get(0)),
+                            buildJsonMap(difference.getOperands().get(1)));
+                }
+            }
             SqlOperator operator = rexCall.getOperator();
             String operatorName = operator.getName();
+            // Calcite uses /INT to convert elapsed milliseconds to whole time units.
+            if ("/INT".equals(operatorName) && operands.size() == 2 && operands.get(1) instanceof RexLiteral
+                    && operands.get(0).getType().getSqlTypeName() == SqlTypeName.BIGINT
+                    && rexCall.getType().getSqlTypeName() == SqlTypeName.BIGINT
+                    && SqlTypeName.INT_TYPES.contains(operands.get(1).getType().getSqlTypeName())) {
+                Long divisor = ((RexLiteral) operands.get(1)).getValueAs(Long.class);
+                if (divisor != null && divisor > 0) {
+                    return buildBinaryJson(RexTypeToIdMap.get("BIGINT"), BinaryExprType.DIVIDE,
+                            buildJsonMap(operands.get(0)), buildLongLiteral(divisor));
+                }
+            }
             BinaryExprType binaryType = resolveOperatorType(binaryOperatorMap, operatorName);
             UnaryExprType unaryType = resolveOperatorType(unaryOperatorMap, operatorName);
             SpecialExprType udfType = resolveOperatorType(udfOperatorMap, operatorName);

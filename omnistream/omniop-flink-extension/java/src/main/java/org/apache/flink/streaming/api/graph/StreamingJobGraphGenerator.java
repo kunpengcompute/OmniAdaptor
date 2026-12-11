@@ -666,6 +666,8 @@ public class StreamingJobGraphGenerator {
             }
         }
         if (!validateRes && jobType.equals(JobType.SQL) && !OmniGraphOverride.isSupportTaskFallback()) {
+            LOG.info("SQL job {} falls back to stock Flink: a vertex did not qualify for OmniStream "
+                    + "and vertex-level fallback is unavailable", streamGraph.getJobName());
             for (Map.Entry<Integer, JobVertex> vertexEntry : jobVertices.entrySet()) {
                 StreamConfig vertexConfig = new StreamConfig(vertexEntry.getValue().getConfiguration());
                 vertexConfig.setUseOmniEnabled(false);

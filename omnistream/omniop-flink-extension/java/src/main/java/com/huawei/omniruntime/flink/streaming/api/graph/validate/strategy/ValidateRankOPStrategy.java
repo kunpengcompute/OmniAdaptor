@@ -70,6 +70,136 @@ public class ValidateRankOPStrategy extends AbstractValidateOperatorStrategy {
             "TIMESTAMP_WITHOUT_TIME_ZONE(3)",
             "TIMESTAMP_WITH_LOCAL_TIME_ZONE(3)");
 
+    private final boolean sortLimit;
+
+    // SortLimit has a narrower type contract than general Rank. Do not inherit
+    // Rank's DOUBLE support or broaden admission when Rank's whitelist changes.
+    private static final Set<String> SUPPORT_SORT_LIMIT_TYPES = new HashSet<>(Arrays.asList(
+            "INT", "INTEGER", "BIGINT", "BOOLEAN", "DATE", "CHAR", "VARCHAR", "STRING"));
+
+    public ValidateRankOPStrategy() {
+        this(false);
+    }
+
+    ValidateRankOPStrategy(boolean sortLimit) {
+        this.sortLimit = sortLimit;
+    }
+
+    private boolean validateSortLimit(Map<String, Object> info, List<String> inputTypes,
+                                      List<Integer> partitionKeys, List<Integer> sortFields,
+                                      List<Boolean> ascending, String function) {
+        if ("UpdatableTopNFunction".equals(function)) {
+            LOG.info("SortLimit falls back to stock Flink: processFunction {} is not supported by OmniStream", function);
+            return false;
+        }
+        Object outputTypes = info.get("outputTypes");
+        if (inputTypes == null || !inputTypes.equals(outputTypes)) {
+            LOG.info("SortLimit falls back to stock Flink: inputTypes and outputTypes must be identical, "
+                    + "got {} and {}", inputTypes, outputTypes);
+            return false;
+        }
+        if (partitionKeys == null || !partitionKeys.isEmpty()) {
+            LOG.info("SortLimit falls back to stock Flink: partitionKey must be an empty list, got {}", partitionKeys);
+            return false;
+        }
+        Object outputRankNumber = info.get("outputRankNumber");
+        if (!Boolean.FALSE.equals(outputRankNumber)) {
+            LOG.info("SortLimit falls back to stock Flink: outputRankNumber must be false, got {}", outputRankNumber);
+            return false;
+        }
+        Object generateUpdateBefore = info.get("generateUpdateBefore");
+        if (!(generateUpdateBefore instanceof Boolean)) {
+            LOG.info("SortLimit falls back to stock Flink: generateUpdateBefore must be a boolean, got {}",
+                    generateUpdateBefore);
+            return false;
+        }
+        Object stateTtlEnabled = info.get("stateTtlEnabled");
+        if (!Boolean.FALSE.equals(stateTtlEnabled)) {
+            LOG.info("SortLimit falls back to stock Flink: stateTtlEnabled must be false, got {}", stateTtlEnabled);
+            return false;
+        }
+        if (!validateSortLimitSortFields(sortFields, ascending, info.get("sortNullsIsLast"))
+                || !validateSortLimitRankRange(info.get("rankRange"), function)) {
+            return false;
+        }
+        for (int i = 0; i < inputTypes.size(); i++) {
+            String type = inputTypes.get(i);
+            if (!supportsSortLimitType(type)) {
+                LOG.info("SortLimit falls back to stock Flink: type '{}' at input column index {} "
+                        + "is not supported by OmniStream", type, i);
+                return false;
+            }
+        }
+        for (Integer index : sortFields) {
+            if (index == null || index < 0 || index >= inputTypes.size()) {
+                LOG.info("SortLimit falls back to stock Flink: sort field index {} is invalid for {} input columns",
+                        index, inputTypes.size());
+                return false;
+            }
+        }
+        return validateFirstNFunction(info, inputTypes, sortFields, ascending);
+    }
+
+    private static boolean validateSortLimitSortFields(List<Integer> sortFields, List<Boolean> ascending,
+                                                       Object nullsOrder) {
+        if (sortFields == null || sortFields.isEmpty()) {
+            LOG.info("SortLimit falls back to stock Flink: sortFieldIndices must contain at least one field");
+            return false;
+        }
+        if (ascending == null || ascending.size() != sortFields.size() || ascending.contains(null)) {
+            LOG.info("SortLimit falls back to stock Flink: sortAscendingOrders must contain one boolean "
+                    + "per sort field, got {} for {} fields", ascending, sortFields.size());
+            return false;
+        }
+        if (!(nullsOrder instanceof List)) {
+            LOG.info("SortLimit falls back to stock Flink: sortNullsIsLast must be a list, got {}", nullsOrder);
+            return false;
+        }
+        List<?> nullsIsLast = (List<?>) nullsOrder;
+        if (nullsIsLast.size() != sortFields.size()
+                || !nullsIsLast.stream().allMatch(Boolean.class::isInstance)) {
+            LOG.info("SortLimit falls back to stock Flink: sortNullsIsLast must contain one boolean "
+                    + "per sort field, got {} for {} fields", nullsIsLast, sortFields.size());
+            return false;
+        }
+        return true;
+    }
+
+    private static boolean validateSortLimitRankRange(Object rankRange, String function) {
+        Matcher range = rankRange instanceof String ? RANK_RANGE_PATTERN.matcher((String) rankRange) : null;
+        if (range == null || !range.matches()) {
+            LOG.info("SortLimit falls back to stock Flink: rankRange must be a constant range, got {}", rankRange);
+            return false;
+        }
+        try {
+            int start = Integer.parseInt(range.group(1));
+            int end = Integer.parseInt(range.group(2));
+            if (start < 1 || end < start) {
+                LOG.info("SortLimit falls back to stock Flink: invalid rankRange {}", rankRange);
+                return false;
+            }
+            if ("FastTop1Function".equals(function) && (start != 1 || end != 1)) {
+                LOG.info("SortLimit falls back to stock Flink: FastTop1Function requires rankRange [1, 1], got {}",
+                        rankRange);
+                return false;
+            }
+        } catch (NumberFormatException e) {
+            LOG.info("SortLimit falls back to stock Flink: rankRange is outside the 32-bit integer range, got {}",
+                    rankRange);
+            return false;
+        }
+        return true;
+    }
+
+    private static boolean supportsSortLimitType(String field) {
+        String type = normalizeType(field);
+        // Native temporal slots retain millisecond precision. Higher precision
+        // must stay in Flink rather than silently lose fractional digits.
+        return type != null && (SUPPORT_SORT_LIMIT_TYPES.contains(type)
+                || type.matches("(TIME_WITHOUT_TIME_ZONE|TIMESTAMP_WITHOUT_TIME_ZONE"
+                        + "|TIMESTAMP_WITH_LOCAL_TIME_ZONE)\\([0-3]\\)"));
+    }
+
     /**
      * Rank-scoped data-type validation: shared whitelist plus the createOutputBatch-function
      * extras (DOUBLE/DATE) when {@code allowRankExtraTypes} is true.
@@ -113,6 +243,10 @@ public class ValidateRankOPStrategy extends AbstractValidateOperatorStrategy {
         if (rankFunctionObj instanceof String) {
             rankFunction = (String) rankFunctionObj;
         } else {
+            if (sortLimit) {
+                LOG.info("SortLimit falls back to stock Flink: processFunction must be a string, got {}",
+                        rankFunctionObj);
+            }
             return false;
         }
         List<Boolean> sortAscendingOrders = (ArrayList<Boolean>) operatorInfoMap.get("sortAscendingOrders");
@@ -120,9 +254,17 @@ public class ValidateRankOPStrategy extends AbstractValidateOperatorStrategy {
 
         // Rank 子算子: FirstN / Top1 / TopN
         if (!SUPPORT_FUNCTIONS.contains(rankFunction)) {
+            if (sortLimit) {
+                LOG.info("SortLimit falls back to stock Flink: processFunction {} is not supported by OmniStream",
+                        rankFunction);
+            }
             return false;
         }
 
+        if (sortLimit) {
+            return validateSortLimit(operatorInfoMap, inputTypeList, partitionKeys,
+                    sortFieldIds, sortAscendingOrders, rankFunction);
+        }
         if (CollectionUtil.isNullOrEmpty(partitionKeys) || CollectionUtil.isNullOrEmpty(inputTypeList)) {
             LOG.info("failed inside isNull or empty check");
             return false;

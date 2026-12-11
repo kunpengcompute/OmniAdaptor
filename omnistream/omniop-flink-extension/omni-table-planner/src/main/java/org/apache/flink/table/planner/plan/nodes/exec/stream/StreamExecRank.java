@@ -193,8 +193,9 @@ public class StreamExecRank extends ExecNodeBase<RowData>
         }
         return typeList;
     }
-    private String getExtraDescription(String oldDescription, RowType inputType, RowType outputType, String processFunctionStr,
-                                       int[] primaryKeys, long cacheSize){
+    private String getExtraDescription(
+            String oldDescription, RowType inputType, RowType outputType, String processFunctionStr,
+            int[] primaryKeys, long cacheSize, StateTtlConfig ttlConfig) {
         ObjectMapper objectMapper = JacksonMapperFactory.createObjectMapper();
         // Get inputTypeList
         List<String> inputTypeList = DescriptionUtil.getFieldTypeList(inputType.getFields());
@@ -226,6 +227,9 @@ public class StreamExecRank extends ExecNodeBase<RowData>
         jsonMap.put("sortNullsIsLast", sortNullsIsLast);
         // Carries table.exec.rank.topn-cache-size to the native rank functions.
         jsonMap.put("cacheSize", cacheSize);
+        if (this instanceof StreamExecSortLimit) {
+            jsonMap.put("stateTtlEnabled", ttlConfig.isEnabled());
+        }
 
         String jsonString="";
         try {
@@ -281,9 +285,13 @@ public class StreamExecRank extends ExecNodeBase<RowData>
                         "StreamExecSortComparator",
                         RowType.of(sortSpec.getFieldTypes(inputType)),
                         sortSpecInSortKey);
-        long cacheSize = tableConfig.getConfiguration().get(TABLE_EXEC_RANK_TOPN_CACHE_SIZE);
-        StateTtlConfig ttlConfig =
-                StateConfigUtil.createTtlConfig(tableConfig.getIdleStateRetention().toMillis());
+        boolean sortLimit = this instanceof StreamExecSortLimit;
+        long cacheSize = sortLimit
+                ? config.get(TABLE_EXEC_RANK_TOPN_CACHE_SIZE)
+                : tableConfig.getConfiguration().get(TABLE_EXEC_RANK_TOPN_CACHE_SIZE);
+        StateTtlConfig ttlConfig = StateConfigUtil.createTtlConfig(sortLimit
+                ? config.getStateRetentionTime()
+                : tableConfig.getIdleStateRetention().toMillis());
 
         AbstractTopNFunction processFunction;
         String processFunctionStr = "";
@@ -421,8 +429,9 @@ public class StreamExecRank extends ExecNodeBase<RowData>
                         inputRowTypeInfo);
         transform.setStateKeySelector(selector);
         transform.setStateKeyType(selector.getProducedType());
-        transform.setDescription(getExtraDescription(transform.getDescription(), inputType, (RowType) getOutputType(), processFunctionStr,
-                "UpdatableTopNFunction".equals(processFunctionStr) ? rankPrimaryKeys : null, cacheSize));
+        transform.setDescription(getExtraDescription(
+                transform.getDescription(), inputType, (RowType) getOutputType(), processFunctionStr,
+                rankPrimaryKeys, cacheSize, ttlConfig));
 
         return transform;
     }

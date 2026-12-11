@@ -31,14 +31,19 @@ import java.util.Set;
  * strategy: "ProcTimeUnboundedPrecedingFunction" (processing-time UNBOUNDED
  * PRECEDING frame), "ProcTimeRowsBoundedPrecedingFunction" (processing-time
  * ROWS N PRECEDING frame, which must also carry a positive "precedingOffset"
- * window size) or "ProcTimeRangeBoundedPrecedingFunction" (processing-time
+ * window size), "ProcTimeRangeBoundedPrecedingFunction" (processing-time
  * RANGE &lt;interval&gt; PRECEDING frame, which must also carry a positive
- * "precedingTimeBoundary" window interval in milliseconds). Every other OVER
- * shape (rowtime frame, non-whitelisted aggregates, FILTER / DISTINCT /
- * constant arguments) keeps the plain planner text, fails the JSON parse in
- * OmniGraphOverride and falls back to Java. The strategy re-checks the
- * whitelist as defense in depth and must stay in sync with the C++ operators
- * and the planner-side eligibility check.
+ * "precedingTimeBoundary" window interval in milliseconds), or one of the
+ * four event-time markers "RowTimeRowsUnboundedPrecedingFunction" /
+ * "RowTimeRangeUnboundedPrecedingFunction" / "RowTimeRowsBoundedPrecedingFunction"
+ * / "RowTimeRangeBoundedPrecedingFunction" (which must carry a non-negative
+ * "rowTimeIdx" pointing at a TIMESTAMP(3) column, and - when bounded - a
+ * positive "precedingOffset" window size or "precedingTimeBoundary" frame
+ * width in milliseconds). Every other OVER shape (non-whitelisted aggregates,
+ * FILTER / DISTINCT / constant arguments) keeps the plain planner text, fails
+ * the JSON parse in OmniGraphOverride and falls back to Java. The strategy
+ * re-checks the whitelist as defense in depth and must stay in sync with the
+ * C++ operators and the planner-side eligibility check.
  */
 public class ValidateOverAggOPStrategy extends AbstractValidateOperatorStrategy {
 
@@ -51,6 +56,18 @@ public class ValidateOverAggOPStrategy extends AbstractValidateOperatorStrategy 
 
     private static final String NATIVE_RANGE_BOUNDED_PROCESS_FUNCTION =
             "ProcTimeRangeBoundedPrecedingFunction";
+
+    private static final String NATIVE_ROW_TIME_ROWS_UNBOUNDED_PROCESS_FUNCTION =
+            "RowTimeRowsUnboundedPrecedingFunction";
+
+    private static final String NATIVE_ROW_TIME_RANGE_UNBOUNDED_PROCESS_FUNCTION =
+            "RowTimeRangeUnboundedPrecedingFunction";
+
+    private static final String NATIVE_ROW_TIME_ROWS_BOUNDED_PROCESS_FUNCTION =
+            "RowTimeRowsBoundedPrecedingFunction";
+
+    private static final String NATIVE_ROW_TIME_RANGE_BOUNDED_PROCESS_FUNCTION =
+            "RowTimeRangeBoundedPrecedingFunction";
 
     /**
      * SUM0 is listed explicitly: the planner rewrites SUM(x) into
@@ -85,7 +102,17 @@ public class ValidateOverAggOPStrategy extends AbstractValidateOperatorStrategy 
         String functionMarker = (String) processFunction;
         boolean rowsBoundedFrame = NATIVE_ROWS_BOUNDED_PROCESS_FUNCTION.equals(functionMarker);
         boolean rangeBoundedFrame = NATIVE_RANGE_BOUNDED_PROCESS_FUNCTION.equals(functionMarker);
-        if (!rowsBoundedFrame && !rangeBoundedFrame
+        boolean rowTimeRowsUnboundedFrame =
+                NATIVE_ROW_TIME_ROWS_UNBOUNDED_PROCESS_FUNCTION.equals(functionMarker);
+        boolean rowTimeRangeUnboundedFrame =
+                NATIVE_ROW_TIME_RANGE_UNBOUNDED_PROCESS_FUNCTION.equals(functionMarker);
+        boolean rowTimeRowsBoundedFrame =
+                NATIVE_ROW_TIME_ROWS_BOUNDED_PROCESS_FUNCTION.equals(functionMarker);
+        boolean rowTimeRangeBoundedFrame =
+                NATIVE_ROW_TIME_RANGE_BOUNDED_PROCESS_FUNCTION.equals(functionMarker);
+        boolean rowTimeFrame = rowTimeRowsUnboundedFrame || rowTimeRangeUnboundedFrame
+                || rowTimeRowsBoundedFrame || rowTimeRangeBoundedFrame;
+        if (!rowsBoundedFrame && !rangeBoundedFrame && !rowTimeFrame
                 && !NATIVE_UNBOUNDED_PROCESS_FUNCTION.equals(functionMarker)) {
             LOG.info("OverAggregate description without the native processFunction marker: {}",
                     processFunction);
@@ -96,7 +123,7 @@ public class ValidateOverAggOPStrategy extends AbstractValidateOperatorStrategy 
         //     operator refuses a non-positive precedingOffset at construction,
         //     so a malformed payload fails validation here and falls back to
         //     Java instead of failing the job at runtime.
-        if (rowsBoundedFrame) {
+        if (rowsBoundedFrame || rowTimeRowsBoundedFrame) {
             Object precedingOffset = operatorInfoMap.get("precedingOffset");
             if (!(precedingOffset instanceof Number)
                     || ((Number) precedingOffset).longValue() <= 0) {
@@ -106,18 +133,29 @@ public class ValidateOverAggOPStrategy extends AbstractValidateOperatorStrategy 
             }
         }
 
-        // 1c. RANGE-bounded descriptions must carry the window interval in
-        //     milliseconds. The native operator refuses a non-positive
-        //     precedingTimeBoundary at construction (its timer and cleanup
-        //     math are built on it), so a malformed payload fails validation
-        //     here and falls back to Java instead of failing the job at
-        //     runtime.
-        if (rangeBoundedFrame) {
+        // 1c. RANGE-bounded descriptions (proc-time or event-time) must carry
+        //     the window interval in milliseconds. The native operator refuses
+        //     a non-positive precedingTimeBoundary at construction (its timer
+        //     and cleanup math are built on it), so a malformed payload fails
+        //     validation here and falls back to Java instead of failing the
+        //     job at runtime.
+        if (rangeBoundedFrame || rowTimeRangeBoundedFrame) {
             Object precedingTimeBoundary = operatorInfoMap.get("precedingTimeBoundary");
             if (!(precedingTimeBoundary instanceof Number)
                     || ((Number) precedingTimeBoundary).longValue() <= 0) {
                 LOG.info("RangeBounded OverAggregate description has no positive precedingTimeBoundary: {}",
                         precedingTimeBoundary);
+                return false;
+            }
+        }
+
+        // 1d. Event-time descriptions must carry the event-time column index
+        //     and it must point at a TIMESTAMP(3) column (the native operator
+        //     reads the column as a long; TIMESTAMP_LTZ is not whitelisted).
+        if (rowTimeFrame) {
+            Object rowTimeIdx = operatorInfoMap.get("rowTimeIdx");
+            if (!(rowTimeIdx instanceof Number) || ((Number) rowTimeIdx).intValue() < 0) {
+                LOG.info("RowTime OverAggregate description has no non-negative rowTimeIdx: {}", rowTimeIdx);
                 return false;
             }
         }
@@ -140,6 +178,23 @@ public class ValidateOverAggOPStrategy extends AbstractValidateOperatorStrategy 
             return false;
         }
 
+        // 1e. the event-time column must be TIMESTAMP(3) (millis precision
+        //     only - the native operator reads it as epoch millis). The JSON
+        //     inputTypes are typeRoot names with a precision suffix, so the
+        //     rowtime column reads TIMESTAMP_WITHOUT_TIME_ZONE(3).
+        if (rowTimeFrame) {
+            int rowTimeIdx = ((Number) operatorInfoMap.get("rowTimeIdx")).intValue();
+            if (rowTimeIdx >= inputTypeList.size()) {
+                LOG.info("RowTime OverAggregate rowTimeIdx {} out of range.", rowTimeIdx);
+                return false;
+            }
+            String orderKeyType = stripNotNull(inputTypeList.get(rowTimeIdx));
+            if (!"TIMESTAMP_WITHOUT_TIME_ZONE(3)".equals(orderKeyType)) {
+                LOG.info("RowTime OverAggregate order key type {} is not TIMESTAMP(3).", orderKeyType);
+                return false;
+            }
+        }
+
         // 2. aggregate whitelist
         for (Map<String, Object> aggregateCallMap : aggregateCalls) {
             String name = String.valueOf(aggregateCallMap.get("name"));
@@ -157,10 +212,13 @@ public class ValidateOverAggOPStrategy extends AbstractValidateOperatorStrategy 
             // MinMaxFunction has no retract implementation (Java uses
             // MaxWithRetract/MinWithRetract there), so a bounded MAX/MIN
             // would silently keep a stale value after eviction. The unbounded
-            // frame never retracts, so MAX/MIN stay valid there. Mirrors the
-            // planner's isNativeEligible gate and the C++ bounded operators'
-            // construction-time rejection (2026-11-25 review).
-            if ((rowsBoundedFrame || rangeBoundedFrame)
+            // frame never retracts, so MAX/MIN stay valid there. This applies
+            // to EVERY bounded marker - processing time and event time alike:
+            // the planner's isNativeEligible gate is bound to the frame shape
+            // (ROWS/RANGE) and rejects both, so this defense-in-depth check
+            // must stay in sync with it (mirrors the C++ bounded operators'
+            // construction-time rejection; 2026-11-25 / 2026-12-10 reviews).
+            if ((rowsBoundedFrame || rangeBoundedFrame || rowTimeRowsBoundedFrame || rowTimeRangeBoundedFrame)
                     && ("MAX".equals(functionName) || "MIN".equals(functionName))) {
                 LOG.info("OverAggregate bounded frames do not support MAX/MIN (no native retract): {}", name);
                 return false;

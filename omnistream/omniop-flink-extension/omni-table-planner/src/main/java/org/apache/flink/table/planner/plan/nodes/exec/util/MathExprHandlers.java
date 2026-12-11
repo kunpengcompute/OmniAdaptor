@@ -19,6 +19,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -262,7 +264,10 @@ final class MathExprHandlers {
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> args = (List<Map<String, Object>>) rawArgs;
         for (int i = 0; i < args.size(); i++) {
-            if (!isDoubleOrDecimalArg(args.get(i))) {
+            if (!isDoubleOrDecimalArg(args.get(i))
+                    || (specialType == SpecialExprType.COT
+                        && nativeTypeId(args.get(i)) == RexNodeUtil.RexTypeToIdMap.get("DECIMAL128"))) {
+                // Flink converts non-compact DECIMAL through BigDecimal.doubleValue().
                 args.set(i, castArgToDouble(args.get(i)));
             }
         }
@@ -339,14 +344,39 @@ final class MathExprHandlers {
         return typeId instanceof Number ? ((Number) typeId).intValue() : -1;
     }
 
-    private static Map<String, Object> castArgToDouble(Map<String, Object> operandMap) {
+    static Map<String, Object> handleDoubleMath(RexCall rexCall, List<RexNode> operands,
+            Map<String, Object> jsonMap, SpecialExprType specialType) {
+        Map<String, Object> result = RexNodeUtil.handleSimpleFunction(rexCall, operands, jsonMap, specialType);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> args = (List<Map<String, Object>>) result.get("arguments");
+        args.replaceAll(MathExprHandlers::castArgToDouble);
+        return result;
+    }
+
+    static Map<String, Object> castArgToDouble(Map<String, Object> operandMap) {
+        int operandType = nativeTypeId(operandMap);
+        if (operandType < 0 || operandType == RexNodeUtil.RexTypeToIdMap.get("DOUBLE")) {
+            return operandMap;
+        }
+        int doubleType = RexNodeUtil.RexTypeToIdMap.get("DOUBLE");
         Map<String, Object> castMap = new LinkedHashMap<>();
+        if ("LITERAL".equals(operandMap.get("exprType")) && Boolean.TRUE.equals(operandMap.get("isNull"))) {
+            castMap.put("exprType", "LITERAL");
+            castMap.put("dataType", doubleType);
+            castMap.put("isNull", true);
+            return castMap;
+        }
         castMap.put("exprType", "FUNCTION");
-        castMap.put("function_name", "CAST");
-        castMap.put("returnType", RexNodeUtil.RexTypeToIdMap.get("DOUBLE"));
-        List<Map<String, Object>> castArgs = new ArrayList<>();
-        castArgs.add(operandMap);
-        castMap.put("arguments", castArgs);
+        castMap.put("returnType", doubleType);
+        if (operandType == RexNodeUtil.RexTypeToIdMap.get("DECIMAL")
+                || operandType == RexNodeUtil.RexTypeToIdMap.get("DECIMAL128")) {
+            int scale = ((Number) operandMap.get("scale")).intValue();
+            castMap.put("function_name", "flink_decimal_to_double");
+            castMap.put("arguments", Arrays.asList(operandMap, RexNodeUtil.buildIntLiteral(scale)));
+        } else {
+            castMap.put("function_name", "CAST");
+            castMap.put("arguments", Collections.singletonList(operandMap));
+        }
         return castMap;
     }
 

@@ -277,12 +277,12 @@ final class DateTimeExprHandlers {
             Map<String, Object> jsonMap, SpecialExprType specialType) {
         jsonMap.put("exprType", "FUNCTION");
         RexNodeUtil.setDataType(rexCall, jsonMap, "returnType");
-        jsonMap.put("function_name", "from_unixtime");
+        jsonMap.put("function_name", "flink_from_unixtime");
         List<Map<String, Object>> fromUnixTimeArgs = new ArrayList<>();
         Map<String, Object> fromUnixTimeInputArg = RexNodeUtil.buildJsonMap(operands.get(0));
         RexNodeUtil.setDataType(operands.get(0), fromUnixTimeInputArg, "dataType");
         RexNodeUtil.normalizeCharToVarchar(fromUnixTimeInputArg);
-        // from_unixtime is registered as {LONG, VARCHAR}. INTEGER and other numeric
+        // flink_from_unixtime takes BIGINT, format, and session time zone. INTEGER and other numeric
         // inputs are cast to BIGINT first so codegen can match that signature.
         Integer bigintTypeId = RexNodeUtil.RexTypeToIdMap.get("BIGINT");
         if (!bigintTypeId.equals(fromUnixTimeInputArg.get("dataType"))) {

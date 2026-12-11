@@ -401,11 +401,22 @@ final class StringExprHandlers {
 
     static Map<String, Object> handleStrToMap(RexCall rexCall, List<RexNode> operands,
             Map<String, Object> jsonMap, SpecialExprType specialType) {
+        // Native splitting implements single ASCII characters that have no regex meaning.
+        for (RexNode delimiter : operands.subList(1, operands.size())) {
+            if (!(delimiter instanceof RexLiteral)) {
+                return RexNodeUtil.invalidExpression();
+            }
+            String text = ((RexLiteral) delimiter).getValueAs(String.class);
+            if (text == null || text.length() != 1 || text.charAt(0) > 127
+                    || ".^$*+?()[]{}|\\".indexOf(text.charAt(0)) >= 0) {
+                return RexNodeUtil.invalidExpression();
+            }
+        }
         jsonMap.put("exprType", "FUNCTION");
         // setDataType's else-branch would resolve MAP to id 25, but set it
         // explicitly (like TO_DATE/TO_TIMESTAMP) for clarity and safety.
         jsonMap.put("returnType", RexNodeUtil.RexTypeToIdMap.get("MAP"));
-        jsonMap.put("function_name", "str_to_map");
+        jsonMap.put("function_name", "flink_str_to_map");
         List<Map<String, Object>> strToMapArgs = new ArrayList<>();
         Map<String, Object> strToMapInputArg = RexNodeUtil.buildJsonMap(operands.get(0));
         RexNodeUtil.normalizeCharToVarchar(strToMapInputArg);

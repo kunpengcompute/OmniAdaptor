@@ -44,10 +44,9 @@ public class ExpressionTypeWhitelistTest {
 
     @Test
     public void comparisonUsesLogicalTypeAndTimestampPrecision() {
-        assertExpression("BINARY", compare(SqlStdOperatorTable.NOT_EQUALS, integer));
+        assertNotEqualUsesNegatedEquality(integer);
         assertExpression("BINARY", compare(SqlStdOperatorTable.LESS_THAN, types.createSqlType(SqlTypeName.TIMESTAMP, 3)));
-        assertExpression("BINARY", compare(SqlStdOperatorTable.NOT_EQUALS,
-                types.createSqlType(SqlTypeName.TIMESTAMP_WITH_LOCAL_TIME_ZONE, 3)));
+        assertNotEqualUsesNegatedEquality(types.createSqlType(SqlTypeName.TIMESTAMP_WITH_LOCAL_TIME_ZONE, 3));
         assertExpression("INVALID", compare(SqlStdOperatorTable.LESS_THAN, doubleType));
         assertExpression("INVALID", compare(SqlStdOperatorTable.NOT_EQUALS, doubleType));
         assertExpression("INVALID", compare(SqlStdOperatorTable.NOT_EQUALS, types.createSqlType(SqlTypeName.CHAR, 9)));
@@ -105,6 +104,30 @@ public class ExpressionTypeWhitelistTest {
                 input(types.createSqlType(SqlTypeName.TIMESTAMP, 0)), builder.makeLiteral("yyyy-MM-dd")));
     }
 
+    @Test
+    public void doubleArithmeticCastsTheDecimalOperand() {
+        RelDataType decimal = types.createSqlType(SqlTypeName.DECIMAL, 8, 1);
+        RexNode value = builder.makeExactLiteral(new BigDecimal("1000000.0"), decimal);
+        Map<String, Object> expression = RexNodeUtil.buildJsonMap(
+                call(doubleType, SqlStdOperatorTable.DIVIDE, input(doubleType), value));
+        assertEquals("DIVIDE", expression.get("operator"));
+        Map<?, ?> right = (Map<?, ?>) expression.get("right");
+        assertEquals("flink_decimal_to_double", right.get("function_name"));
+        Map<?, ?> scale = (Map<?, ?>) ((List<?>) right.get("arguments")).get(1);
+        assertEquals(1, scale.get("value"));
+        assertEquals(RexNodeUtil.RexTypeToIdMap.get("DOUBLE"), right.get("returnType"));
+    }
+
+    @Test
+    public void jsonValueRequiresACharacterDocumentForNativeExecution() {
+        RexNode path = builder.makeLiteral("$.a");
+        assertExpression("FUNCTION", call(string, FlinkSqlOperatorTable.JSON_VALUE, input(string), path));
+        assertExpression("INVALID", call(string, FlinkSqlOperatorTable.JSON_VALUE,
+                input(types.createSqlType(SqlTypeName.DECIMAL, 18, 2)), path));
+        assertExpression("INVALID", call(string, FlinkSqlOperatorTable.JSON_VALUE,
+                input(types.createSqlType(SqlTypeName.TIMESTAMP, 9)), path));
+    }
+
     private RexCall compare(SqlOperator operator, RelDataType type) {
         return call(bool, operator, input(type), builder.makeInputRef(type, 1));
     }
@@ -119,6 +142,13 @@ public class ExpressionTypeWhitelistTest {
 
     private static void assertExpression(String expected, RexCall call) {
         assertEquals(call.toString(), expected, RexNodeUtil.buildJsonMap(call).get("exprType"));
+    }
+
+    private void assertNotEqualUsesNegatedEquality(RelDataType type) {
+        Map<String, Object> expression = RexNodeUtil.buildJsonMap(compare(SqlStdOperatorTable.NOT_EQUALS, type));
+        assertEquals("UNARY", expression.get("exprType"));
+        assertEquals("NOT", expression.get("operator"));
+        assertEquals("EQUAL", ((Map<?, ?>) expression.get("expr")).get("operator"));
     }
 
     private static void assertBooleanToStringArgument(RexCall call, int index) {

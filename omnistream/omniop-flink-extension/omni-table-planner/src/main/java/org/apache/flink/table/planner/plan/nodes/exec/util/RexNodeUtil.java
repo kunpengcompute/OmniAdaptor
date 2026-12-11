@@ -145,7 +145,7 @@ public class RexNodeUtil {
         // Map SpecialExprType to the OmniOperatorJIT C++ registered function_name.
         // Used by the generic FUNCTION case that forwards all operands as arguments.
         simpleFunctionNameMap.put(SpecialExprType.EXP, "exp");
-        simpleFunctionNameMap.put(SpecialExprType.REGEXP, "RLike");
+        simpleFunctionNameMap.put(SpecialExprType.REGEXP, "flink_regexp");
         simpleFunctionNameMap.put(SpecialExprType.SQRT, "sqrt");
         simpleFunctionNameMap.put(SpecialExprType.IS_DIGIT, "is_digit");
         simpleFunctionNameMap.put(SpecialExprType.TIME, "time");
@@ -184,7 +184,7 @@ public class RexNodeUtil {
         specialHandlerMap.put(SpecialExprType.OR, RexNodeUtil::handleOr);
         specialHandlerMap.put(SpecialExprType.CAST, RexNodeUtil::handleCast);
         specialHandlerMap.put(SpecialExprType.TYPEOF, RexNodeUtil::handleTypeOf);
-        specialHandlerMap.put(SpecialExprType.EXP, MathExprHandlers::handleExp);
+        specialHandlerMap.put(SpecialExprType.EXP, MathExprHandlers::handleDoubleMath);
         specialHandlerMap.put(SpecialExprType.REGEXP, RexNodeUtil::handleSimpleFunction);
         specialHandlerMap.put(SpecialExprType.TIMESTAMP, RexNodeUtil::handleTimestamp);
         specialHandlerMap.put(SpecialExprType.SQRT, RexNodeUtil::handleSimpleFunction);
@@ -461,6 +461,11 @@ public class RexNodeUtil {
         }
     }
 
+    private static boolean isBasicArithmetic(BinaryExprType type) {
+        return type == BinaryExprType.ADD || type == BinaryExprType.SUBTRACT
+                || type == BinaryExprType.MULTIPLY || type == BinaryExprType.DIVIDE;
+    }
+
     private static boolean isTimestampType(RexNode rexNode) {
         SqlTypeName typeName = rexNode.getType().getSqlTypeName();
         return typeName == SqlTypeName.TIMESTAMP
@@ -722,11 +727,26 @@ public class RexNodeUtil {
                 Map<String, Object> leftMap = buildJsonMapWithTemporalPromotion(
                         operands.get(0), operands.get(1));
                 normalizeCharToVarchar(leftMap);
-                jsonMap.put("left", leftMap);
                 Map<String, Object> rightMap = buildJsonMapWithTemporalPromotion(
                         operands.get(1), operands.get(0));
                 normalizeCharToVarchar(rightMap);
+                if (rexCall.getType().getSqlTypeName() == SqlTypeName.DOUBLE
+                        && isBasicArithmetic(binaryType)) {
+                    leftMap = MathExprHandlers.castArgToDouble(leftMap);
+                    rightMap = MathExprHandlers.castArgToDouble(rightMap);
+                }
+                jsonMap.put("left", leftMap);
                 jsonMap.put("right", rightMap);
+                if (binaryType == BinaryExprType.NOT_EQUAL) {
+                    // Both EQUAL and NOT preserve SQL NULL semantics.
+                    jsonMap.put("operator", BinaryExprType.EQUAL.name());
+                    Map<String, Object> negated = new LinkedHashMap<>();
+                    negated.put("exprType", OperatorExprType.UNARY.name());
+                    setDataType(rexCall, negated, "returnType");
+                    negated.put("operator", UnaryExprType.NOT.name());
+                    negated.put("expr", jsonMap);
+                    return negated;
+                }
                 return jsonMap;
             } else if (rexCall.operands.size() == 1 && unaryType != null) {
                 Map<String, Object> childMap = buildJsonMap(operands.get(0));

@@ -184,7 +184,7 @@ public class RexNodeUtil {
         specialHandlerMap.put(SpecialExprType.OR, RexNodeUtil::handleOr);
         specialHandlerMap.put(SpecialExprType.CAST, RexNodeUtil::handleCast);
         specialHandlerMap.put(SpecialExprType.TYPEOF, RexNodeUtil::handleTypeOf);
-        specialHandlerMap.put(SpecialExprType.EXP, RexNodeUtil::handleSimpleFunction);
+        specialHandlerMap.put(SpecialExprType.EXP, MathExprHandlers::handleExp);
         specialHandlerMap.put(SpecialExprType.REGEXP, RexNodeUtil::handleSimpleFunction);
         specialHandlerMap.put(SpecialExprType.TIMESTAMP, RexNodeUtil::handleTimestamp);
         specialHandlerMap.put(SpecialExprType.SQRT, RexNodeUtil::handleSimpleFunction);

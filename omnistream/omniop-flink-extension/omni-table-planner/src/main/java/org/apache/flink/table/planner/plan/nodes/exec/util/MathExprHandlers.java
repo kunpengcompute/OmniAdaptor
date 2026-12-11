@@ -273,6 +273,26 @@ final class MathExprHandlers {
         return result;
     }
 
+    static Map<String, Object> handleExp(RexCall rexCall, List<RexNode> operands,
+            Map<String, Object> jsonMap, SpecialExprType specialType) {
+        Map<String, Object> result = RexNodeUtil.handleSimpleFunction(rexCall, operands, jsonMap, specialType);
+        Object rawArgs = result.get("arguments");
+        if (!(rawArgs instanceof List)) {
+            return result;
+        }
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> args = (List<Map<String, Object>>) rawArgs;
+        for (int i = 0; i < args.size(); i++) {
+            int id = nativeTypeId(args.get(i));
+            if (id == RexNodeUtil.RexTypeToIdMap.get("INT")
+                    || id == RexNodeUtil.RexTypeToIdMap.get("BIGINT")
+                    || id == RexNodeUtil.RexTypeToIdMap.get("DECIMAL128")) {
+                args.set(i, castArgToDouble(args.get(i)));
+            }
+        }
+        return result;
+    }
+
     /**
      * Handle LOG / LOG2 / LOG10. Builds the descriptor via {@link RexNodeUtil#handleSimpleFunction}
      * (function name taken from simpleFunctionNameMap), then wraps every non-DOUBLE argument in

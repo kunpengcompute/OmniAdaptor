@@ -249,7 +249,7 @@ public final class OmniGraphOverride {
                 "IncrementalGroupAggregate", "Join", "LookupJoin", "WindowAggregate", "WindowJoin", "TemporalJoin", "GroupWindowAggregate",
                 "Deduplicate", "WindowDeduplicate", "Expand", "GlobalWindowAggregate", "LocalWindowAggregate", "WatermarkAssigner", "Rank",
                 "Limit", "WindowRank", "SortLimit", "WindowTableFunction", "StreamRecordTimestampInserter", "ConstraintEnforcer",
-                "ChangelogNormalize", "DropUpdateBefore", "SinkMaterializer", "TemporalSort", "IntervalJoin"));
+                "ChangelogNormalize", "DropUpdateBefore", "SinkMaterializer", "TemporalSort", "IntervalJoin", "OverAggregate"));
         // Snapshot the baseline whitelist determined by performanceMode, so that setStateBackend()/setNext()
         // restrictions can be reset per job. Must be taken inside the static block AFTER SUPPORT_OP_NAME is
         // populated (field initializers would capture the still-empty set).

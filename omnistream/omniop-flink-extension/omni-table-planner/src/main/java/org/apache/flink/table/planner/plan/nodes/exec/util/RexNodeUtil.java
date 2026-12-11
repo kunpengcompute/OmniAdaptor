@@ -131,7 +131,6 @@ public class RexNodeUtil {
         // IFNULL reuses the COALESCE native path (equivalent to 2-arg COALESCE)
         specialOperatorMap.put("IFNULL", SpecialExprType.COALESCE);
         specialOperatorMap.put("TYPEOF", SpecialExprType.TYPEOF);
-        specialOperatorMap.put("EXP", SpecialExprType.EXP);
         specialOperatorMap.put("REGEXP", SpecialExprType.REGEXP);
         specialOperatorMap.put("RLIKE", SpecialExprType.REGEXP);
         specialOperatorMap.put("TIMESTAMP", SpecialExprType.TIMESTAMP);
@@ -147,7 +146,6 @@ public class RexNodeUtil {
     static {
         // Map SpecialExprType to the OmniOperatorJIT C++ registered function_name.
         // Used by the generic FUNCTION case that forwards all operands as arguments.
-        simpleFunctionNameMap.put(SpecialExprType.EXP, "exp");
         simpleFunctionNameMap.put(SpecialExprType.REGEXP, "flink_regexp");
         simpleFunctionNameMap.put(SpecialExprType.SQRT, "sqrt");
         simpleFunctionNameMap.put(SpecialExprType.IS_DIGIT, "is_digit");
@@ -187,7 +185,6 @@ public class RexNodeUtil {
         specialHandlerMap.put(SpecialExprType.OR, RexNodeUtil::handleOr);
         specialHandlerMap.put(SpecialExprType.CAST, RexNodeUtil::handleCast);
         specialHandlerMap.put(SpecialExprType.TYPEOF, RexNodeUtil::handleTypeOf);
-        specialHandlerMap.put(SpecialExprType.EXP, MathExprHandlers::handleDoubleMath);
         specialHandlerMap.put(SpecialExprType.REGEXP, RexNodeUtil::handleSimpleFunction);
         specialHandlerMap.put(SpecialExprType.TIMESTAMP, RexNodeUtil::handleTimestamp);
         specialHandlerMap.put(SpecialExprType.SQRT, RexNodeUtil::handleSimpleFunction);

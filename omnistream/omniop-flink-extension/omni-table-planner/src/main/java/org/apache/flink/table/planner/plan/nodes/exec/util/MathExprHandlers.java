@@ -73,6 +73,7 @@ final class MathExprHandlers {
         RexNodeUtil.specialOperatorMap.put("FLOOR", SpecialExprType.FLOOR);
         RexNodeUtil.specialOperatorMap.put("CEIL", SpecialExprType.CEIL);
         RexNodeUtil.specialOperatorMap.put("CEILING", SpecialExprType.CEIL);
+        RexNodeUtil.specialOperatorMap.put("EXP", SpecialExprType.EXP);
         RexNodeUtil.specialOperatorMap.put("LN", SpecialExprType.LN);
         RexNodeUtil.specialOperatorMap.put("ABS", SpecialExprType.ABS);
         RexNodeUtil.specialOperatorMap.put("POWER", SpecialExprType.POWER);
@@ -105,6 +106,7 @@ final class MathExprHandlers {
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.RAND_INTEGER, "rand_integer");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.TRUNCATE, "truncate");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.ABS, "abs");
+        RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.EXP, "exp");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.LN, "ln");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.POWER, "power");
         RexNodeUtil.simpleFunctionNameMap.put(SpecialExprType.LOG, "flink_log");
@@ -135,6 +137,7 @@ final class MathExprHandlers {
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.TRUNCATE, RexNodeUtil::handleSimpleFunction);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.FLOOR, MathExprHandlers::handleFloor);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.CEIL, MathExprHandlers::handleCeil);
+        RexNodeUtil.specialHandlerMap.put(SpecialExprType.EXP, MathExprHandlers::handleDoubleMath);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.LN, MathExprHandlers::handleDoubleMath);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.ABS, RexNodeUtil::handleSimpleFunction);
         RexNodeUtil.specialHandlerMap.put(SpecialExprType.POWER, MathExprHandlers::handleDoubleMath);

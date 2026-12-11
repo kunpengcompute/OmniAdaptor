@@ -45,6 +45,7 @@ public class ValidateCalcOPStrategy extends AbstractValidateOperatorStrategy {
             "ADD",
             "SUBTRACT",
             "MULTIPLY",
+            "TRY_MULTIPLY",
             "DIVIDE",
             "MODULUS",
             "GREATER_THAN",

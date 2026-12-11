@@ -12,6 +12,7 @@
 package org.apache.flink.table.planner.plan.nodes.exec.util;
 
 import org.apache.calcite.rel.type.RelDataType;
+import org.apache.calcite.rex.RexBuilder;
 import org.apache.calcite.rex.RexCall;
 import org.apache.calcite.rex.RexFieldAccess;
 import org.apache.calcite.rex.RexInputRef;
@@ -20,6 +21,7 @@ import org.apache.calcite.rex.RexNode;
 import org.apache.calcite.rex.RexPatternFieldRef;
 import org.apache.calcite.rex.RexSubQuery;
 import org.apache.calcite.rex.RexTableInputRef;
+import org.apache.calcite.rex.RexUtil;
 import org.apache.calcite.sql.SqlKind;
 import org.apache.calcite.sql.SqlOperator;
 import org.apache.calcite.sql.type.SqlTypeName;
@@ -27,6 +29,7 @@ import org.apache.calcite.util.NlsString;
 import org.apache.calcite.util.TimestampString;
 import org.apache.calcite.util.Sarg;
 import org.apache.flink.table.planner.calcite.FlinkTypeFactory;
+import org.apache.flink.table.planner.calcite.FlinkTypeSystem;
 import org.apache.flink.table.planner.plan.nodes.exec.common.CommonExecCalc;
 import org.apache.flink.table.types.logical.LogicalType;
 import org.apache.flink.table.types.logical.VarCharType;
@@ -1276,81 +1279,21 @@ public class RexNodeUtil {
             });
             inMap.put("arguments", inArgs);
             jsonMap.put("expr", inMap);
-        } else { // a range
-            // Per-range bounds as [hasLower, hasUpper, lower, upper]; Guava Range not importable (Flink relocates) -> type inferred.
-            List<Object[]> rangeInfo = new ArrayList<>();
-            sarg.rangeSet.asRanges().forEach(r -> rangeInfo.add(new Object[] {
-                r.hasLowerBound(), r.hasUpperBound(),
-                r.hasLowerBound() ? r.lowerEndpoint() : null,
-                r.hasUpperBound() ? r.upperEndpoint() : null
-            }));
-            if (rangeInfo.isEmpty()) {
-                // Empty Sarg (e.g. SYMMETRIC with an impossible range) evaluates to FALSE
-                jsonMap.put("exprType", "LITERAL");
-                jsonMap.put("isNull", false);
-                jsonMap.put("value", false);
-                setDataType(rexCall, jsonMap, "dataType");
-            } else {
-                Object[] first = rangeInfo.get(0);
-                // (-inf..+inf): always TRUE, e.g. reversed-bound NOT BETWEEN.
-                boolean alwaysTrue = rangeInfo.size() == 1
-                        && !(Boolean) first[0]
-                        && !(Boolean) first[1];
-                // NOT BETWEEN complement: (-inf..low) U (high..+inf) -> NOT BETWEEN(low, high).
-                boolean isComplement = rangeInfo.size() == 2
-                        && !(Boolean) first[0]
-                        && !(Boolean) rangeInfo.get(1)[1];
-                // Normal BETWEEN: single closed range [low..high].
-                boolean isClosedRange = rangeInfo.size() == 1
-                        && (Boolean) first[0]
-                        && (Boolean) first[1];
-                if (alwaysTrue) {
-                    jsonMap.put("exprType", "LITERAL");
-                    jsonMap.put("isNull", false);
-                    jsonMap.put("value", true);
-                    setDataType(rexCall, jsonMap, "dataType");
-                } else if (!isComplement && !isClosedRange) {
-                    // Half-bounded or non-complement multi-range Sarg is not representable as BETWEEN.
-                    jsonMap.put("exprType", OperatorExprType.INVALID.name());
-                } else {
-                    // TODO: inclusive, exclusive problem not solved!
-                    Object lowerBound = isComplement ? first[3] : first[2];
-                    Object upperBound = isComplement ? rangeInfo.get(1)[2] : first[3];
-
-                    Map<String, Object> betweenMap = new LinkedHashMap<>();
-                    betweenMap.put("exprType", "BETWEEN");
-                    setDataType(rexCall, betweenMap, "returnType");
-                    Map<String, Object> valueMap = buildJsonMap(operands.get(0));
-                    normalizeCharToVarchar(valueMap);
-                    betweenMap.put("value", valueMap);
-
-                    Map<String, Object> lowMap = new LinkedHashMap<>();
-                    lowMap.put("exprType", "LITERAL");
-                    lowMap.put("isNull", false);
-                    lowMap.put("value", sargLiteralValue(lowerBound, operands.get(0)));
-                    setDataType(operands.get(0), lowMap, "dataType");
-                    normalizeCharToVarchar(lowMap);
-                    betweenMap.put("lower_bound", lowMap);
-
-                    Map<String, Object> upMap = new LinkedHashMap<>();
-                    upMap.put("exprType", "LITERAL");
-                    upMap.put("isNull", false);
-                    upMap.put("value", sargLiteralValue(upperBound, operands.get(0)));
-                    setDataType(operands.get(0), upMap, "dataType");
-                    normalizeCharToVarchar(upMap);
-                    betweenMap.put("upper_bound", upMap);
-
-                    if (isComplement) {
-                        // NOT BETWEEN: wrap BETWEEN in UNARY NOT
-                        jsonMap.put("exprType", OperatorExprType.UNARY.name());
-                        setDataType(rexCall, jsonMap, "returnType");
-                        jsonMap.put("operator", UnaryExprType.NOT.name());
-                        jsonMap.put("expr", betweenMap);
-                    } else {
-                        jsonMap.putAll(betweenMap);
-                    }
-                }
+        } else {
+            // Expand the same bounded ranges and their complements as Flink code generation.
+            // Each comparison retains its open or closed endpoint and SQL NULL behavior.
+            boolean bounded = sarg.rangeSet.asRanges().size() == 1
+                    && sarg.rangeSet.span().hasLowerBound() && sarg.rangeSet.span().hasUpperBound();
+            boolean complement = sarg.rangeSet.asRanges().size() == 2
+                    && !sarg.rangeSet.span().hasLowerBound() && !sarg.rangeSet.span().hasUpperBound();
+            boolean unrestricted = sarg.rangeSet.asRanges().size() == 1
+                    && !sarg.rangeSet.span().hasLowerBound() && !sarg.rangeSet.span().hasUpperBound();
+            if (!(bounded || complement || unrestricted) || !RexUtil.isDeterministic(operands.get(0))) {
+                return invalidExpression();
             }
+            RexBuilder builder = new RexBuilder(new FlinkTypeFactory(
+                    Thread.currentThread().getContextClassLoader(), FlinkTypeSystem.INSTANCE));
+            return buildJsonMap(RexUtil.expandSearch(builder, null, rexCall));
         }
         return jsonMap;
     }
@@ -1543,7 +1486,7 @@ public class RexNodeUtil {
                 buildIntLiteral(input.getType().getPrecision()));
     }
 
-    private static Map<String, Object> buildSessionTimeZoneLiteral() {
+    static Map<String, Object> buildSessionTimeZoneLiteral() {
         ZoneId sessionZone = CommonExecCalc.getZoneId();
         if (sessionZone == null) {
             return null;

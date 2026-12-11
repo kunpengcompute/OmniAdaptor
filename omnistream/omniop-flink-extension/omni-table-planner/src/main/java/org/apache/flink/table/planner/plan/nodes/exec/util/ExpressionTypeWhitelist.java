@@ -57,9 +57,9 @@ final class ExpressionTypeWhitelist {
         SCALAR_SIGNATURES.put("CAST", Collections.singletonList(call ->
                 // The pilot covers CAST AS STRING (unbounded VARCHAR).
                 !isUnboundedVarchar(call.getType()) || matchesOperands(call, ExpressionTypeWhitelist::canCastToString)));
-        // The current native handler requires a temporal first argument. The table marks
-        // those signatures NS, even when the format literal is one of the supported patterns.
-        SCALAR_SIGNATURES.put("DATE_FORMAT", Collections.emptyList());
+        SCALAR_SIGNATURES.put("DATE_FORMAT", Collections.singletonList(call ->
+                matchesOperands(call, type -> isMillisecondTimestamp(type) || isTimestampLtz3(type),
+                        ExpressionTypeWhitelist::isString)));
         SCALAR_SIGNATURES.put("UNIX_TIMESTAMP", Arrays.asList(
                 call -> call.getOperands().isEmpty(),
                 call -> matchesOperands(call, ExpressionTypeWhitelist::isString),

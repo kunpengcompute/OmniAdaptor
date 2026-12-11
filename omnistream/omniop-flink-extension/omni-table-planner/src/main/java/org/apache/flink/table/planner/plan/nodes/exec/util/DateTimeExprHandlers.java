@@ -12,6 +12,7 @@
 package org.apache.flink.table.planner.plan.nodes.exec.util;
 
 import org.apache.calcite.rex.RexCall;
+import org.apache.calcite.rex.RexLiteral;
 import org.apache.calcite.rex.RexNode;
 import org.apache.calcite.sql.SqlOperator;
 import org.apache.calcite.sql.type.SqlTypeName;
@@ -178,43 +179,30 @@ final class DateTimeExprHandlers {
 
     static Map<String, Object> handleDateFormat(RexCall rexCall, List<RexNode> operands,
             Map<String, Object> jsonMap, SpecialExprType specialType) {
-        jsonMap.put("exprType", "FUNCTION");
-        Integer returnDataType = RexNodeUtil.RexTypeToIdMap.get(rexCall.getType().getSqlTypeName().toString());
-        jsonMap.put("returnType", returnDataType);
-        jsonMap.put("width", operands.get(1).getType().getPrecision());
-        List<Map<String, Object>> argumentsList = new ArrayList<>();
-        Map<String, Object> argMap1 = RexNodeUtil.buildJsonMap(operands.get(0));
-        RexNodeUtil.setDataType(operands.get(0), argMap1, "dataType");
-        if (!argMap1.getOrDefault("dataType", 2).equals(2)) {
-            argMap1.put("value", "INVALID");
+        RexNode pattern = operands.get(1);
+        if (!(pattern instanceof RexLiteral)) {
+            return RexNodeUtil.invalidExpression();
         }
-        argMap1.put("dataType", 2);
-        argumentsList.add(argMap1);
-        Map<String, Object> argMap2 = RexNodeUtil.buildJsonMap(operands.get(1));
-        argMap2.put("dataType", returnDataType);
-        argumentsList.add(argMap2);
-        if ("yyyy-MM-dd".equals(argMap2.get("value"))) {
-            argMap2.put("value", "%Y-%m-%d");
-        } else if ("HH:mm".equals(argMap2.get("value"))) {
-            argMap2.put("value", "%H:%M");
-        } else if ("HH".equals(argMap2.get("value"))) {
-            argMap2.put("value", "%H");
-        } else {
-            argMap2.put("value", "INVALID");
+        String format = ((RexLiteral) pattern).getValueAs(String.class);
+        if (!"yyyy-MM-dd".equals(format) && !"HH:mm".equals(format)) {
+            return RexNodeUtil.invalidExpression();
         }
+        List<Map<String, Object>> arguments = new ArrayList<>();
+        arguments.add(RexNodeUtil.buildJsonMap(operands.get(0)));
+        Map<String, Object> formatLiteral = RexNodeUtil.buildJsonMap(pattern);
+        RexNodeUtil.normalizeCharToVarchar(formatLiteral);
+        arguments.add(formatLiteral);
         if (operands.get(0).getType().getSqlTypeName() == SqlTypeName.TIMESTAMP_WITH_LOCAL_TIME_ZONE) {
-            jsonMap.put("function_name", "from_unixtime_with_tz");
-            Map<String, Object> argMap3 = new LinkedHashMap<>();
-            argMap3.put("dataType", 15);
-            argMap3.put("exprType", "LITERAL");
-            argMap3.put("isNull", false);
-            argMap3.put("value", CommonExecCalc.getZoneId().getId());
-            argMap3.put("width", CommonExecCalc.getZoneId().getId().length());
-            argumentsList.add(argMap3);
-        } else {
-            jsonMap.put("function_name", "from_unixtime_without_tz");
+            Map<String, Object> zone = RexNodeUtil.buildSessionTimeZoneLiteral();
+            if (zone == null) {
+                return RexNodeUtil.invalidExpression();
+            }
+            arguments.add(zone);
         }
-        jsonMap.put("arguments", argumentsList);
+        jsonMap.put("exprType", "FUNCTION");
+        RexNodeUtil.setDataType(rexCall, jsonMap, "returnType");
+        jsonMap.put("function_name", "flink_date_format");
+        jsonMap.put("arguments", arguments);
         return jsonMap;
     }
 

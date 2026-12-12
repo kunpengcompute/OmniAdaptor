@@ -90,7 +90,9 @@ final class JsonExprHandlers {
 
     static Map<String, Object> handleJsonValue(RexCall rexCall, List<RexNode> operands,
             Map<String, Object> jsonMap, SpecialExprType specialType) {
-        if (!supportsVectorJson(rexCall, operands.get(1))) {
+        SqlTypeName documentType = operands.get(0).getType().getSqlTypeName();
+        if ((documentType != SqlTypeName.CHAR && documentType != SqlTypeName.VARCHAR)
+                || !supportsVectorJson(rexCall, operands.get(1))) {
             jsonMap.put("exprType", "INVALID");
             return jsonMap;
         }
@@ -99,10 +101,9 @@ final class JsonExprHandlers {
         jsonMap.put("function_name", "json_value");
 
         List<Map<String, Object>> jsonArgs = new ArrayList<>();
-        // Keep existing document normalization and the path's declared string type.
-        Map<String, Object> jsonInputArg = RexNodeUtil.buildJsonMap(operands.get(0));
-        RexNodeUtil.normalizeCharToVarchar(jsonInputArg);
-        jsonArgs.add(jsonInputArg);
+        Map<String, Object> document = RexNodeUtil.buildJsonMap(operands.get(0));
+        RexNodeUtil.normalizeCharToVarchar(document);
+        jsonArgs.add(document);
         jsonArgs.add(RexNodeUtil.buildJsonMap(operands.get(1))); // path expression
 
         if (!addJsonValueBehaviors(operands, jsonMap)) {

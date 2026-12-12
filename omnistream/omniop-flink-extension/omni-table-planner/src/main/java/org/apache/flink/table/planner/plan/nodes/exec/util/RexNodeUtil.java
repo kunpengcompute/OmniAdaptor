@@ -12,6 +12,7 @@
 package org.apache.flink.table.planner.plan.nodes.exec.util;
 
 import org.apache.calcite.rel.type.RelDataType;
+import org.apache.calcite.rex.RexBuilder;
 import org.apache.calcite.rex.RexCall;
 import org.apache.calcite.rex.RexFieldAccess;
 import org.apache.calcite.rex.RexInputRef;
@@ -20,6 +21,7 @@ import org.apache.calcite.rex.RexNode;
 import org.apache.calcite.rex.RexPatternFieldRef;
 import org.apache.calcite.rex.RexSubQuery;
 import org.apache.calcite.rex.RexTableInputRef;
+import org.apache.calcite.rex.RexUtil;
 import org.apache.calcite.sql.SqlKind;
 import org.apache.calcite.sql.SqlOperator;
 import org.apache.calcite.sql.type.SqlTypeName;
@@ -27,6 +29,7 @@ import org.apache.calcite.util.NlsString;
 import org.apache.calcite.util.TimestampString;
 import org.apache.calcite.util.Sarg;
 import org.apache.flink.table.planner.calcite.FlinkTypeFactory;
+import org.apache.flink.table.planner.calcite.FlinkTypeSystem;
 import org.apache.flink.table.planner.plan.nodes.exec.common.CommonExecCalc;
 import org.apache.flink.table.types.logical.LogicalType;
 import org.apache.flink.table.types.logical.VarCharType;
@@ -128,7 +131,6 @@ public class RexNodeUtil {
         // IFNULL reuses the COALESCE native path (equivalent to 2-arg COALESCE)
         specialOperatorMap.put("IFNULL", SpecialExprType.COALESCE);
         specialOperatorMap.put("TYPEOF", SpecialExprType.TYPEOF);
-        specialOperatorMap.put("EXP", SpecialExprType.EXP);
         specialOperatorMap.put("REGEXP", SpecialExprType.REGEXP);
         specialOperatorMap.put("RLIKE", SpecialExprType.REGEXP);
         specialOperatorMap.put("TIMESTAMP", SpecialExprType.TIMESTAMP);
@@ -144,8 +146,7 @@ public class RexNodeUtil {
     static {
         // Map SpecialExprType to the OmniOperatorJIT C++ registered function_name.
         // Used by the generic FUNCTION case that forwards all operands as arguments.
-        simpleFunctionNameMap.put(SpecialExprType.EXP, "exp");
-        simpleFunctionNameMap.put(SpecialExprType.REGEXP, "RLike");
+        simpleFunctionNameMap.put(SpecialExprType.REGEXP, "flink_regexp");
         simpleFunctionNameMap.put(SpecialExprType.SQRT, "sqrt");
         simpleFunctionNameMap.put(SpecialExprType.IS_DIGIT, "is_digit");
         simpleFunctionNameMap.put(SpecialExprType.TIME, "time");
@@ -184,7 +185,6 @@ public class RexNodeUtil {
         specialHandlerMap.put(SpecialExprType.OR, RexNodeUtil::handleOr);
         specialHandlerMap.put(SpecialExprType.CAST, RexNodeUtil::handleCast);
         specialHandlerMap.put(SpecialExprType.TYPEOF, RexNodeUtil::handleTypeOf);
-        specialHandlerMap.put(SpecialExprType.EXP, MathExprHandlers::handleExp);
         specialHandlerMap.put(SpecialExprType.REGEXP, RexNodeUtil::handleSimpleFunction);
         specialHandlerMap.put(SpecialExprType.TIMESTAMP, RexNodeUtil::handleTimestamp);
         specialHandlerMap.put(SpecialExprType.SQRT, RexNodeUtil::handleSimpleFunction);
@@ -461,6 +461,11 @@ public class RexNodeUtil {
         }
     }
 
+    private static boolean isBasicArithmetic(BinaryExprType type) {
+        return type == BinaryExprType.ADD || type == BinaryExprType.SUBTRACT
+                || type == BinaryExprType.MULTIPLY || type == BinaryExprType.DIVIDE;
+    }
+
     private static boolean isTimestampType(RexNode rexNode) {
         SqlTypeName typeName = rexNode.getType().getSqlTypeName();
         return typeName == SqlTypeName.TIMESTAMP
@@ -684,8 +689,34 @@ public class RexNodeUtil {
             if (rexCall.getKind() == SqlKind.AS) {
                 return buildJsonMap(operands.get(0));
             }
+            if (rexCall.getKind() == SqlKind.REINTERPRET && operands.size() == 1
+                    && rexCall.getType().getSqlTypeName() == SqlTypeName.BIGINT
+                    && operands.get(0) instanceof RexCall && isDayTimeIntervalType(operands.get(0))) {
+                // TIMESTAMPDIFF represents the elapsed interval as signed epoch milliseconds.
+                RexCall difference = (RexCall) operands.get(0);
+                if (difference.getKind() == SqlKind.MINUS && difference.getOperands().size() == 2
+                        && difference.getOperands().stream().allMatch(
+                                t -> isTimestampType(t) && hasSupportedTimestampPrecision(t))
+                        && difference.getOperands().get(0).getType().getSqlTypeName()
+                                == difference.getOperands().get(1).getType().getSqlTypeName()) {
+                    return buildBinaryJson(RexTypeToIdMap.get("BIGINT"), BinaryExprType.SUBTRACT,
+                            buildJsonMap(difference.getOperands().get(0)),
+                            buildJsonMap(difference.getOperands().get(1)));
+                }
+            }
             SqlOperator operator = rexCall.getOperator();
             String operatorName = operator.getName();
+            // Calcite uses /INT to convert elapsed milliseconds to whole time units.
+            if ("/INT".equals(operatorName) && operands.size() == 2 && operands.get(1) instanceof RexLiteral
+                    && operands.get(0).getType().getSqlTypeName() == SqlTypeName.BIGINT
+                    && rexCall.getType().getSqlTypeName() == SqlTypeName.BIGINT
+                    && SqlTypeName.INT_TYPES.contains(operands.get(1).getType().getSqlTypeName())) {
+                Long divisor = ((RexLiteral) operands.get(1)).getValueAs(Long.class);
+                if (divisor != null && divisor > 0) {
+                    return buildBinaryJson(RexTypeToIdMap.get("BIGINT"), BinaryExprType.DIVIDE,
+                            buildJsonMap(operands.get(0)), buildLongLiteral(divisor));
+                }
+            }
             BinaryExprType binaryType = resolveOperatorType(binaryOperatorMap, operatorName);
             UnaryExprType unaryType = resolveOperatorType(unaryOperatorMap, operatorName);
             SpecialExprType udfType = resolveOperatorType(udfOperatorMap, operatorName);
@@ -722,11 +753,26 @@ public class RexNodeUtil {
                 Map<String, Object> leftMap = buildJsonMapWithTemporalPromotion(
                         operands.get(0), operands.get(1));
                 normalizeCharToVarchar(leftMap);
-                jsonMap.put("left", leftMap);
                 Map<String, Object> rightMap = buildJsonMapWithTemporalPromotion(
                         operands.get(1), operands.get(0));
                 normalizeCharToVarchar(rightMap);
+                if (rexCall.getType().getSqlTypeName() == SqlTypeName.DOUBLE
+                        && isBasicArithmetic(binaryType)) {
+                    leftMap = MathExprHandlers.castArgToDouble(leftMap);
+                    rightMap = MathExprHandlers.castArgToDouble(rightMap);
+                }
+                jsonMap.put("left", leftMap);
                 jsonMap.put("right", rightMap);
+                if (binaryType == BinaryExprType.NOT_EQUAL) {
+                    // Both EQUAL and NOT preserve SQL NULL semantics.
+                    jsonMap.put("operator", BinaryExprType.EQUAL.name());
+                    Map<String, Object> negated = new LinkedHashMap<>();
+                    negated.put("exprType", OperatorExprType.UNARY.name());
+                    setDataType(rexCall, negated, "returnType");
+                    negated.put("operator", UnaryExprType.NOT.name());
+                    negated.put("expr", jsonMap);
+                    return negated;
+                }
                 return jsonMap;
             } else if (rexCall.operands.size() == 1 && unaryType != null) {
                 Map<String, Object> childMap = buildJsonMap(operands.get(0));
@@ -1256,81 +1302,21 @@ public class RexNodeUtil {
             });
             inMap.put("arguments", inArgs);
             jsonMap.put("expr", inMap);
-        } else { // a range
-            // Per-range bounds as [hasLower, hasUpper, lower, upper]; Guava Range not importable (Flink relocates) -> type inferred.
-            List<Object[]> rangeInfo = new ArrayList<>();
-            sarg.rangeSet.asRanges().forEach(r -> rangeInfo.add(new Object[] {
-                r.hasLowerBound(), r.hasUpperBound(),
-                r.hasLowerBound() ? r.lowerEndpoint() : null,
-                r.hasUpperBound() ? r.upperEndpoint() : null
-            }));
-            if (rangeInfo.isEmpty()) {
-                // Empty Sarg (e.g. SYMMETRIC with an impossible range) evaluates to FALSE
-                jsonMap.put("exprType", "LITERAL");
-                jsonMap.put("isNull", false);
-                jsonMap.put("value", false);
-                setDataType(rexCall, jsonMap, "dataType");
-            } else {
-                Object[] first = rangeInfo.get(0);
-                // (-inf..+inf): always TRUE, e.g. reversed-bound NOT BETWEEN.
-                boolean alwaysTrue = rangeInfo.size() == 1
-                        && !(Boolean) first[0]
-                        && !(Boolean) first[1];
-                // NOT BETWEEN complement: (-inf..low) U (high..+inf) -> NOT BETWEEN(low, high).
-                boolean isComplement = rangeInfo.size() == 2
-                        && !(Boolean) first[0]
-                        && !(Boolean) rangeInfo.get(1)[1];
-                // Normal BETWEEN: single closed range [low..high].
-                boolean isClosedRange = rangeInfo.size() == 1
-                        && (Boolean) first[0]
-                        && (Boolean) first[1];
-                if (alwaysTrue) {
-                    jsonMap.put("exprType", "LITERAL");
-                    jsonMap.put("isNull", false);
-                    jsonMap.put("value", true);
-                    setDataType(rexCall, jsonMap, "dataType");
-                } else if (!isComplement && !isClosedRange) {
-                    // Half-bounded or non-complement multi-range Sarg is not representable as BETWEEN.
-                    jsonMap.put("exprType", OperatorExprType.INVALID.name());
-                } else {
-                    // TODO: inclusive, exclusive problem not solved!
-                    Object lowerBound = isComplement ? first[3] : first[2];
-                    Object upperBound = isComplement ? rangeInfo.get(1)[2] : first[3];
-
-                    Map<String, Object> betweenMap = new LinkedHashMap<>();
-                    betweenMap.put("exprType", "BETWEEN");
-                    setDataType(rexCall, betweenMap, "returnType");
-                    Map<String, Object> valueMap = buildJsonMap(operands.get(0));
-                    normalizeCharToVarchar(valueMap);
-                    betweenMap.put("value", valueMap);
-
-                    Map<String, Object> lowMap = new LinkedHashMap<>();
-                    lowMap.put("exprType", "LITERAL");
-                    lowMap.put("isNull", false);
-                    lowMap.put("value", sargLiteralValue(lowerBound, operands.get(0)));
-                    setDataType(operands.get(0), lowMap, "dataType");
-                    normalizeCharToVarchar(lowMap);
-                    betweenMap.put("lower_bound", lowMap);
-
-                    Map<String, Object> upMap = new LinkedHashMap<>();
-                    upMap.put("exprType", "LITERAL");
-                    upMap.put("isNull", false);
-                    upMap.put("value", sargLiteralValue(upperBound, operands.get(0)));
-                    setDataType(operands.get(0), upMap, "dataType");
-                    normalizeCharToVarchar(upMap);
-                    betweenMap.put("upper_bound", upMap);
-
-                    if (isComplement) {
-                        // NOT BETWEEN: wrap BETWEEN in UNARY NOT
-                        jsonMap.put("exprType", OperatorExprType.UNARY.name());
-                        setDataType(rexCall, jsonMap, "returnType");
-                        jsonMap.put("operator", UnaryExprType.NOT.name());
-                        jsonMap.put("expr", betweenMap);
-                    } else {
-                        jsonMap.putAll(betweenMap);
-                    }
-                }
+        } else {
+            // Expand the same bounded ranges and their complements as Flink code generation.
+            // Each comparison retains its open or closed endpoint and SQL NULL behavior.
+            boolean bounded = sarg.rangeSet.asRanges().size() == 1
+                    && sarg.rangeSet.span().hasLowerBound() && sarg.rangeSet.span().hasUpperBound();
+            boolean complement = sarg.rangeSet.asRanges().size() == 2
+                    && !sarg.rangeSet.span().hasLowerBound() && !sarg.rangeSet.span().hasUpperBound();
+            boolean unrestricted = sarg.rangeSet.asRanges().size() == 1
+                    && !sarg.rangeSet.span().hasLowerBound() && !sarg.rangeSet.span().hasUpperBound();
+            if (!(bounded || complement || unrestricted) || !RexUtil.isDeterministic(operands.get(0))) {
+                return invalidExpression();
             }
+            RexBuilder builder = new RexBuilder(new FlinkTypeFactory(
+                    Thread.currentThread().getContextClassLoader(), FlinkTypeSystem.INSTANCE));
+            return buildJsonMap(RexUtil.expandSearch(builder, null, rexCall));
         }
         return jsonMap;
     }
@@ -1523,7 +1509,7 @@ public class RexNodeUtil {
                 buildIntLiteral(input.getType().getPrecision()));
     }
 
-    private static Map<String, Object> buildSessionTimeZoneLiteral() {
+    static Map<String, Object> buildSessionTimeZoneLiteral() {
         ZoneId sessionZone = CommonExecCalc.getZoneId();
         if (sessionZone == null) {
             return null;

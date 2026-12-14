@@ -23,6 +23,7 @@ import org.slf4j.LoggerFactory;
 
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedList;
@@ -270,8 +271,7 @@ final class DateTimeExprHandlers {
         Map<String, Object> fromUnixTimeInputArg = RexNodeUtil.buildJsonMap(operands.get(0));
         RexNodeUtil.setDataType(operands.get(0), fromUnixTimeInputArg, "dataType");
         RexNodeUtil.normalizeCharToVarchar(fromUnixTimeInputArg);
-        // flink_from_unixtime takes BIGINT, format, and session time zone. INTEGER and other numeric
-        // inputs are cast to BIGINT first so codegen can match that signature.
+        // The native function takes unix seconds as BIGINT.
         Integer bigintTypeId = RexNodeUtil.RexTypeToIdMap.get("BIGINT");
         if (!bigintTypeId.equals(fromUnixTimeInputArg.get("dataType"))) {
             Map<String, Object> castMap = new LinkedHashMap<>();
@@ -306,6 +306,10 @@ final class DateTimeExprHandlers {
         fromUnixTimeTzArg.put("value", zoneId);
         fromUnixTimeTzArg.put("width", zoneId.length());
         fromUnixTimeArgs.add(fromUnixTimeTzArg);
+        // SimpleDateFormat uses the JVM's FORMAT locale for week-based years (Y).
+        Calendar calendar = Calendar.getInstance();
+        fromUnixTimeArgs.add(RexNodeUtil.buildIntLiteral(calendar.getFirstDayOfWeek()));
+        fromUnixTimeArgs.add(RexNodeUtil.buildIntLiteral(calendar.getMinimalDaysInFirstWeek()));
         jsonMap.put("arguments", fromUnixTimeArgs);
         return jsonMap;
     }

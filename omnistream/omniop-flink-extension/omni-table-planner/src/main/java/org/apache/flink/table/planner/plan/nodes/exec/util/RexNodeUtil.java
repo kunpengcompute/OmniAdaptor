@@ -506,9 +506,12 @@ public class RexNodeUtil {
         if (literal == null) {
             return null;
         }
+        Map<String, Object> literalMap = new LinkedHashMap<>();
+        literalMap.put("exprType", OperatorExprType.LITERAL.name());
+        setDataType(literal, literalMap, "dataType");
+        literalMap.put("isNull", literal.isNull());
         if (literal.isNull()) {
-            LOG.info("NULL INTERVAL literals are outside the native literal projection scope: {}", rexNode);
-            return invalidExpression();
+            return literalMap;
         }
         Object value = literal.getValue2();
         if (!(value instanceof BigDecimal)) {
@@ -522,10 +525,6 @@ public class RexNodeUtil {
             normalizedValue = normalizedValue.negate();
         }
 
-        Map<String, Object> literalMap = new LinkedHashMap<>();
-        literalMap.put("exprType", OperatorExprType.LITERAL.name());
-        setDataType(literal, literalMap, "dataType");
-        literalMap.put("isNull", false);
         try {
             if (SqlTypeName.YEAR_INTERVAL_TYPES.contains(literal.getType().getSqlTypeName())) {
                 literalMap.put("value", normalizedValue.intValueExact());
@@ -695,6 +694,12 @@ public class RexNodeUtil {
                 // TIMESTAMPDIFF represents the elapsed interval as signed epoch milliseconds.
                 RexCall difference = (RexCall) operands.get(0);
                 if (difference.getKind() == SqlKind.MINUS && difference.getOperands().size() == 2
+                        && difference.getOperands().stream().allMatch(t -> t.getType().getSqlTypeName() == SqlTypeName.DATE)) {
+                    return buildBinaryJson(RexTypeToIdMap.get("BIGINT"), BinaryExprType.SUBTRACT,
+                            buildDateToTimestamp(difference.getOperands().get(0)),
+                            buildDateToTimestamp(difference.getOperands().get(1)));
+                }
+                if (difference.getKind() == SqlKind.MINUS && difference.getOperands().size() == 2
                         && difference.getOperands().stream().allMatch(
                                 t -> isTimestampType(t) && hasSupportedTimestampPrecision(t))
                         && difference.getOperands().get(0).getType().getSqlTypeName()
@@ -729,7 +734,7 @@ public class RexNodeUtil {
             Map<String, Object> intervalLiteralExpr = tryBuildIntervalLiteralProjection(rexCall);
             if (intervalLiteralExpr != null) {
                 return intervalLiteralExpr;
-            } else if (isIntervalType(rexCall)) {
+            } else if (isIntervalType(rexCall) && rexCall.getKind() != SqlKind.CASE) {
                 LOG.info(
                         "Composite or dynamic INTERVAL expression is outside the native literal scope: {}",
                         rexCall);
@@ -1562,6 +1567,12 @@ public class RexNodeUtil {
             Map<String, Object> jsonMap, SpecialExprType specialType) {
         jsonMap.put("exprType", "FUNCTION");
         setDataType(rexCall, jsonMap, "returnType");
+        RexNode charset = operands.get(1);
+        if (charset instanceof RexLiteral && "UTF-8".equalsIgnoreCase(((RexLiteral) charset).getValueAs(String.class))) {
+            jsonMap.put("function_name", "flink_decode_utf8");
+            jsonMap.put("arguments", Collections.singletonList(buildJsonMap(operands.get(0))));
+            return jsonMap;
+        }
         jsonMap.put("function_name", "decode");
         List<Map<String, Object>> decodeArgList = new ArrayList<>();
         decodeArgList.add(buildJsonMap(operands.get(0)));

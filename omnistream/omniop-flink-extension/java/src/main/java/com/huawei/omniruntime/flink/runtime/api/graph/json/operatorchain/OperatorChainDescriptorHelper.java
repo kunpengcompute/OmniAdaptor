@@ -222,6 +222,8 @@ public class OperatorChainDescriptorHelper {
                     csvFormatPOJO.setFormat("csv");
                     csvFormatPOJO.setFilePath(inputPaths[0].toString());
                     csvFormatPOJO.setNullValue(csvSchema.getNullValueString());
+                    csvFormatPOJO.setIgnoreParseErrors(
+                            ReflectionUtils.retrievePrivateField(streamFormat, "ignoreParseErrors"));
                     csvFormatPOJO.setSelectFields(csvSelectFieldToProjectFieldMapping);
                     csvFormatPOJO.setCsvSelectFieldToProjectFieldMapping(csvSelectFieldToProjectFieldMapping);
                     csvFormatPOJO.setCsvSelectFieldToCsvFieldMapping(csvSelectFieldToCsvFieldMapping);

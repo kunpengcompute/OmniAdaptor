@@ -52,6 +52,8 @@ class ValidateAggOPStrategyTest {
         assertTrue(strategy.executeValidateOperator(description));
         assertFalse(strategy.executeValidateOperator(aggregateDescription(call, "BIGINT", STRING_TYPE)));
         call.put("jsonValueInputType", "INTEGER");
+        assertTrue(strategy.executeValidateOperator(description));
+        call.put("jsonValueInputType", "BIGINT");
         assertFalse(strategy.executeValidateOperator(description));
     }
 

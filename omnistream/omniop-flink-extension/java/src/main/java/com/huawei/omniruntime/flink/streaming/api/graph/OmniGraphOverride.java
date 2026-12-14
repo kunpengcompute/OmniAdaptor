@@ -282,6 +282,8 @@ public final class OmniGraphOverride {
             // CSV source 已按 java.lang.Float.parseFloat 的语义解析 FLOAT（下溢归 0、上溢归 +/-Inf，
             // 不能用 std::stof，否则 1.17549435e-38 这类值会被误置为 NULL），故 source 侧放行 FLOAT。
             "FLOAT",
+            "BINARY",
+            "VARBINARY",
             "DATE",
             "BOOLEAN",
             "TIME_WITHOUT_TIME_ZONE(0)",
@@ -925,7 +927,9 @@ public final class OmniGraphOverride {
      */
     // CSV source/sink 专用承载、Calc 白名单刻意排除的类型；只有作业里存在 filesystem+csv 文件 sink 时
     // 才允许它们从 onlySourceAndSink 闸门直通 native。
-    private static final Set<String> CSV_ONLY_PASSTHROUGH_DATA_TYPE = new HashSet<>(Collections.singletonList("FLOAT"));
+    private static final Set<String> CSV_ONLY_PASSTHROUGH_DATA_TYPE = Collections.singleton("FLOAT");
+    private static final Set<String> CSV_ONLY_SOURCE_DATA_TYPE =
+            new HashSet<>(Arrays.asList("FLOAT", "BINARY", "VARBINARY"));
 
     /**
      * 端点能力表（SOURCE/SINK_SUPPORT_DATA_TYPE）只登记不带精度的类型名，而 inputTypeList 里
@@ -940,7 +944,7 @@ public final class OmniGraphOverride {
         if (normalized.matches("^DECIMAL128\\([^)]*\\)$")) {
             return "DECIMAL128";
         }
-        if (normalized.matches("^(VARCHAR|CHAR|BINARY)\\([^)]*\\)$")) {
+        if (normalized.matches("^(VARCHAR|CHAR|BINARY|VARBINARY)\\([^)]*\\)$")) {
             return normalized.substring(0, normalized.indexOf('('));
         }
         return normalized;
@@ -1016,30 +1020,12 @@ public final class OmniGraphOverride {
         for (int typeIndex = 0; typeIndex < inputTypeList.size(); typeIndex++) {
             String originalType = inputTypeList.get(typeIndex);
             boolean ownType = typeIndex >= firstOwnTypeIndex;
-            String type = AbstractValidateOperatorStrategy.stripNotNull(originalType);
-            if (type.matches("^DECIMAL64\\([^)]*\\)$")) {
-                type = "DECIMAL64";
-                LOG.info("converted to DECIMAL64");
-            }
-            if (type.matches("^DECIMAL128\\([^)]*\\)$")) {
-                type = "DECIMAL128";
-                LOG.info("converted to DECIMAL128");
-            }
-            if (type.matches("^CHAR\\([^)]*\\)$")) {
-                type = "CHAR";
-                LOG.info("converted to CHAR");
-            }
-            if (!SOURCE_SUPPORT_DATA_TYPE.contains(type)) {
-                if (type.matches("^VARCHAR\\([^)]*\\)$")) {
-                    type = "VARCHAR";
-                    LOG.info("converted to VARCHAR");
-                }
-            }
+            String type = normalizeEndpointType(originalType);
             supportedByThisSource = SOURCE_SUPPORT_DATA_TYPE.contains(type);
             // CSV-only 类型只有 filesystem+csv source 有 native 读取路径；这里的判定必须只看
             // **本节点自己的**类型，否则多 source 作业里后处理的 csv source 会把先前 kafka
             // source 置下的 false 翻回 true。
-            if (supportedByThisSource && ownType && CSV_ONLY_PASSTHROUGH_DATA_TYPE.contains(type)
+            if (supportedByThisSource && ownType && CSV_ONLY_SOURCE_DATA_TYPE.contains(type)
                     && !isCsvFileSource(node)) {
                 LOG.info("source {} admits {} only through filesystem+csv, falls back", operatorName, type);
                 supportedByThisSource = false;

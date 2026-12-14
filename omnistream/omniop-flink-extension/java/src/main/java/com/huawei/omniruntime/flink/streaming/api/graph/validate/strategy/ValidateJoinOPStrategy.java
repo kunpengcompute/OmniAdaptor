@@ -64,9 +64,16 @@ public class ValidateJoinOPStrategy extends AbstractValidateOperatorStrategy {
         List<String> rightInputTypes = (List<String>) operatorInfoMap.get("rightInputTypes");
         List<String> outputTypes = (List<String>) operatorInfoMap.get("outputTypes");
 
-        // Checks if leftJoinKey and rightJoinKey sizes are the same
-        if (leftJoinKey.size() != rightJoinKey.size() || leftJoinKey.size() == 0) {
-            LOG.warn("Join Key indices do not match or key size is 0");
+        if (leftJoinKey.size() != rightJoinKey.size()) {
+            LOG.warn("Join key counts do not match");
+            return false;
+        }
+        Object condition = operatorInfoMap.get("nonEquiCondition");
+        if (leftJoinKey.isEmpty()
+                && (!Integer.valueOf(1).equals(operatorInfoMap.get("joinParallelism"))
+                || condition != null
+                || !("InnerJoin".equals(joinType) || "LeftOuterJoin".equals(joinType)))) {
+            LOG.warn("Join without equi keys requires a single-subtask inner or left outer join with ON TRUE");
             return false;
         }
 
@@ -102,7 +109,6 @@ public class ValidateJoinOPStrategy extends AbstractValidateOperatorStrategy {
         }
 
         // Checks if condition is valid
-        Object condition = operatorInfoMap.get("nonEquiCondition");
         if (condition != null) {
             // v1: semi/anti join supports equi-key only (numAssociate tracking assumes key-only match);
             // non-equi semi/anti falls back to vanilla.

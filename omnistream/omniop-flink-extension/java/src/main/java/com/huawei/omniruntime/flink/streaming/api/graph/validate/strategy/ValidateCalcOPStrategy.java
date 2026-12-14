@@ -211,25 +211,45 @@ public class ValidateCalcOPStrategy extends AbstractValidateOperatorStrategy {
                 || isIntervalTypeId(exprMap.get("returnType"));
     }
 
-    private static boolean validateIntervalLiteralProjection(Map<String, Object> exprMap) {
-        if (!"LITERAL".equals(exprMap.get("exprType"))
-                || !Boolean.FALSE.equals(exprMap.get("isNull"))) {
+    private static boolean isIntervalLiteral(Object expression, Object typeId) {
+        if (!(expression instanceof Map)) {
             return false;
         }
-        Object typeId = exprMap.get("dataType");
-        Object value = exprMap.get("value");
-        // value reaches here via Jackson readValue(..., Map<String,Object>) on the
-        // operatorDescription string: int-range numbers deserialize as Integer, not
-        // Long, so an instanceof Long check would reject valid interval literals.
-        if (RexTypeToIdMap.get("INTERVAL_MONTH").equals(typeId)) {
-            return value instanceof Number;
+        Map<?, ?> literal = (Map<?, ?>) expression;
+        return "LITERAL".equals(literal.get("exprType")) && isIntervalTypeId(typeId) && typeId.equals(literal.get("dataType"))
+                && (Boolean.TRUE.equals(literal.get("isNull"))
+                    || (Boolean.FALSE.equals(literal.get("isNull")) && literal.get("value") instanceof Number));
+    }
+
+    private static boolean validateIntervalCase(Map<String, Object> exprMap, int inputSize) {
+        Object type = exprMap.get("returnType");
+        if (!isIntervalTypeId(type) || !(exprMap.get("numOfCases") instanceof Integer)
+                || !isIntervalLiteral(exprMap.get("else"), type)) {
+            return false;
         }
-        return RexTypeToIdMap.get("INTERVAL_DAY").equals(typeId) && value instanceof Number;
+        int count = (Integer) exprMap.get("numOfCases");
+        for (int i = 1; i <= count; i++) {
+            Object branch = exprMap.get("Case" + i);
+            if (!(branch instanceof Map)) {
+                return false;
+            }
+            Map<?, ?> clause = (Map<?, ?>) branch;
+            Object condition = clause.get("when");
+            if (!"WHEN".equals(clause.get("exprType")) || !type.equals(clause.get("returnType"))
+                    || !isIntervalLiteral(clause.get("result"), type) || !(condition instanceof Map)
+                    || !validateCalcExpr((Map<String, Object>) condition, inputSize)) {
+                return false;
+            }
+        }
+        return count > 0;
     }
 
     private static boolean validateCalcProjectionExpr(Map<String, Object> exprMap, int inputSize) {
         if (isIntervalTypedExpression(exprMap)) {
-            return validateIntervalLiteralProjection(exprMap);
+            if ("SWITCH_GENERAL".equals(exprMap.get("exprType"))) {
+                return validateIntervalCase(exprMap, inputSize);
+            }
+            return isIntervalLiteral(exprMap, exprMap.get("dataType"));
         }
         return validateCalcExpr(exprMap, inputSize);
     }

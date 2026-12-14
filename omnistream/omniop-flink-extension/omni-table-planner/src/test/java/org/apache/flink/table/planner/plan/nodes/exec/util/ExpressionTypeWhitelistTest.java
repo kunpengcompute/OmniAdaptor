@@ -106,6 +106,10 @@ public class ExpressionTypeWhitelistTest {
         RexNode timestamp = input(types.createSqlType(SqlTypeName.TIMESTAMP, 0));
         assertEquals("flink_date_format", RexNodeUtil.buildJsonMap(call(string, FlinkSqlOperatorTable.DATE_FORMAT,
                 timestamp, builder.makeLiteral("yyyy-MM-dd"))).get("function_name"));
+        assertExpression("FUNCTION", call(string, FlinkSqlOperatorTable.DATE_FORMAT,
+                timestamp, builder.makeLiteral("HH")));
+        assertExpression("FUNCTION", call(string, FlinkSqlOperatorTable.DATE_FORMAT,
+                timestamp, builder.makeNullLiteral(string)));
         assertExpression("INVALID", call(string, FlinkSqlOperatorTable.DATE_FORMAT, timestamp, input(string)));
         assertExpression("INVALID", call(string, FlinkSqlOperatorTable.DATE_FORMAT,
                 timestamp, builder.makeLiteral("yyyy-MM-dd HH:mm:ss")));

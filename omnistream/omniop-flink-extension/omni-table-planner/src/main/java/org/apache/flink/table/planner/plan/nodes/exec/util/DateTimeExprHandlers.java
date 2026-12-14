@@ -185,7 +185,7 @@ final class DateTimeExprHandlers {
             return RexNodeUtil.invalidExpression();
         }
         String format = ((RexLiteral) pattern).getValueAs(String.class);
-        if (!"yyyy-MM-dd".equals(format) && !"HH:mm".equals(format)) {
+        if (format != null && !"yyyy-MM-dd".equals(format) && !"HH:mm".equals(format) && !"HH".equals(format)) {
             return RexNodeUtil.invalidExpression();
         }
         List<Map<String, Object>> arguments = new ArrayList<>();

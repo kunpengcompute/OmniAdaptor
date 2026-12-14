@@ -50,6 +50,7 @@ import org.apache.flink.streaming.api.operators.StreamOperator;
 import org.apache.flink.streaming.api.operators.StreamOperatorFactory;
 import org.apache.flink.streaming.runtime.operators.sink.CommitterOperatorFactory;
 import org.apache.flink.streaming.runtime.operators.sink.SinkWriterOperatorFactory;
+import org.apache.flink.table.runtime.operators.bundle.KeyedMapBundleOperator;
 import org.apache.flink.table.runtime.operators.sink.OutputConversionOperator;
 import org.apache.flink.table.runtime.operators.source.InputConversionOperator;
 import org.apache.flink.table.runtime.typeutils.AbstractRowDataSerializer;
@@ -1117,6 +1118,18 @@ public final class OmniGraphOverride {
 
             if (!SUPPORT_OP_NAME.contains(opSimpleName)) {
                 LOG.info("The operator name {} is not supported.", opSimpleName);
+                return false;
+            }
+            if (operatorFactory instanceof SimpleOperatorFactory
+                    && ((SimpleOperatorFactory<?>) operatorFactory).getOperator()
+                            instanceof KeyedMapBundleOperator) {
+                // table.exec.mini-batch.enabled=true 时 stock Flink 将聚合等算子包成
+                // KeyedMapBundleOperator, 由 mini-batch trigger 攒批后 emit changelog 更新对;
+                // native 算子没有 mini-batch 语义(其批边界等于 source 发批), 下推会改变
+                // changelog 节奏导致与 stock 结果不一致(CI 用例 Flink_Native_String_274/302/304),
+                // 因此回退 stock 执行。
+                LOG.info("Mini-batch bundle operator {} falls back to stock Flink: "
+                        + "native has no mini-batch emit semantics", operatorName);
                 return false;
             }
             if (operatorDescription.contains("INVALID")) {

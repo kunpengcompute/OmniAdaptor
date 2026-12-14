@@ -47,7 +47,7 @@ public class ValidateAggOPStrategy extends AbstractValidateOperatorStrategy {
     private static final Map<String, List<String>> SUPPORT_AGG_FUNCTION_DATATYPE = new HashMap<>();
 
     static {
-        SUPPORT_JSON_VALUE_INPUT_TYPES.put("JSON_OBJECTAGG", Arrays.asList("CHAR", "VARCHAR", "NULL"));
+        SUPPORT_JSON_VALUE_INPUT_TYPES.put("JSON_OBJECTAGG", Arrays.asList("CHAR", "VARCHAR", "INTEGER", "NULL"));
         SUPPORT_JSON_VALUE_INPUT_TYPES.put("JSON_ARRAYAGG", Arrays.asList("BIGINT", "CHAR", "VARCHAR", "NULL"));
 
         SUPPORT_AGG_FUNCTION_DATATYPE.put("MAX", Arrays.asList("INTEGER", "BIGINT", "VARCHAR(2147483647)"));

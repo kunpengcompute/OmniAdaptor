@@ -1562,6 +1562,12 @@ public class RexNodeUtil {
             Map<String, Object> jsonMap, SpecialExprType specialType) {
         jsonMap.put("exprType", "FUNCTION");
         setDataType(rexCall, jsonMap, "returnType");
+        RexNode charset = operands.get(1);
+        if (charset instanceof RexLiteral && "UTF-8".equalsIgnoreCase(((RexLiteral) charset).getValueAs(String.class))) {
+            jsonMap.put("function_name", "flink_decode_utf8");
+            jsonMap.put("arguments", Collections.singletonList(buildJsonMap(operands.get(0))));
+            return jsonMap;
+        }
         jsonMap.put("function_name", "decode");
         List<Map<String, Object>> decodeArgList = new ArrayList<>();
         decodeArgList.add(buildJsonMap(operands.get(0)));

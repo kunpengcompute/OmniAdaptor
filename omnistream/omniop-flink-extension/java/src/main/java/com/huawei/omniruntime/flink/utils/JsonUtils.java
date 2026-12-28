@@ -21,6 +21,8 @@ import org.json.JSONObject;
  * @since 2025-04-27
  */
 public class JsonUtils {
+    private static final char[] HEX = "0123456789abcdef".toCharArray();
+
     /**
      * mergeJsonStringsTogether
      *
@@ -37,7 +39,34 @@ public class JsonUtils {
             }
         }
 
-        return mergedJson.toString();
+        return escapeNonAscii(mergedJson.toString());
+    }
+
+    /**
+     * Escapes all non-ASCII characters as \\uXXXX so the JSON can safely cross JNI
+     * GetStringUTFChars (Modified UTF-8) and be parsed by strict UTF-8 parsers.
+     *
+     * @param json json
+     * @return String
+     */
+    public static String escapeNonAscii(String json) {
+        if (json == null) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder(json.length() + 16);
+        for (int i = 0; i < json.length(); i++) {
+            char c = json.charAt(i);
+            if (c < 0x80) {
+                sb.append(c);
+            } else {
+                sb.append('\\').append('u')
+                        .append(HEX[(c >> 12) & 0xF])
+                        .append(HEX[(c >> 8) & 0xF])
+                        .append(HEX[(c >> 4) & 0xF])
+                        .append(HEX[c & 0xF]);
+            }
+        }
+        return sb.toString();
     }
 
     /**

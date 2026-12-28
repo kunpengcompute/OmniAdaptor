@@ -9,14 +9,24 @@ import java.util.Map;
 /** Admission control for Flink's time-ascending, insert-only temporal sort. */
 public class ValidateTemporalSortOPStrategy extends AbstractValidateOperatorStrategy {
     private static final List<String> SECONDARY_TYPES = Arrays.asList(
-        "INT", "INTEGER", "BIGINT", "TIMESTAMP_WITHOUT_TIME_ZONE(3)", "TIMESTAMP_WITH_LOCAL_TIME_ZONE(3)", "VARCHAR");
+        "INT", "INTEGER", "BIGINT", "DATE", "TIMESTAMP_WITHOUT_TIME_ZONE(3)", "TIMESTAMP_WITH_LOCAL_TIME_ZONE(3)", "VARCHAR");
     private static final List<String> ROWTIME_TYPES =
         Arrays.asList("TIMESTAMP_WITHOUT_TIME_ZONE(3)", "TIMESTAMP_WITH_LOCAL_TIME_ZONE(3)");
 
     @Override
     public boolean validateDataTypes(List<List<String>> dataTypesList) {
-        if (!super.validateDataTypes(dataTypesList)) {
-            return false;
+        // DATE is stored as int32 epoch days. Admit it only for TemporalSort,
+        // without expanding the shared whitelist for other operators.
+        for (List<String> types : dataTypesList) {
+            List<String> otherTypes = new ArrayList<>();
+            for (String type : types) {
+                if (!"DATE".equals(stripNotNull(type))) {
+                    otherTypes.add(type);
+                }
+            }
+            if (!super.validateDataTypes(Arrays.asList(otherTypes))) {
+                return false;
+            }
         }
         // Native buffers and emits temporal fields as int64 millisecond values.
         // Narrow the shared whitelist (which includes TIMESTAMP(9)) only for TemporalSort.

@@ -495,8 +495,8 @@ public abstract class CommonExecTableSourceScan extends ExecNodeBase<RowData>
                 kafkaDeserializationSchema, "valueDeserialization");
         if (UpsertKafkaPlanUtils.isUpsertMode(kafkaDeserializationSchema)) {
             jsonMap.put("upsertMode", true);
-            if (!UpsertKafkaPlanUtils.isSupportedJsonDecoder(keyDeserialization)
-                    || !UpsertKafkaPlanUtils.isSupportedJsonDecoder(valueDeserialization)) {
+            if (!UpsertKafkaPlanUtils.isSupportedJsonDecoder(keyDeserialization, false)
+                    || !UpsertKafkaPlanUtils.isSupportedJsonDecoder(valueDeserialization, true)) {
                 return null;
             }
             UpsertKafkaPlanUtils.populateSourceDescriptor(

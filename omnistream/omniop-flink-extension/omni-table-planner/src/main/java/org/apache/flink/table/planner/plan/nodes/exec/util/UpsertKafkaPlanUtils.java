@@ -32,14 +32,14 @@ public final class UpsertKafkaPlanUtils {
         target.put("valueFieldNames", getDecoderFieldNames(valueDecoder));
     }
 
-    public static boolean isSupportedJsonDecoder(Object decoder) {
+    public static boolean isSupportedJsonDecoder(Object decoder, boolean allowIgnoreParseErrors) {
         if (decoder == null || !"JsonRowDataDeserializationSchema".equals(decoder.getClass().getSimpleName())) {
             return false;
         }
         Object timestampFormat = retrievePrivateField(decoder, "timestampFormat");
         return "SQL".equals(String.valueOf(timestampFormat))
                 && Boolean.FALSE.equals(retrievePrivateField(decoder, "failOnMissingField"))
-                && Boolean.FALSE.equals(retrievePrivateField(decoder, "ignoreParseErrors"));
+                && (allowIgnoreParseErrors || Boolean.FALSE.equals(retrievePrivateField(decoder, "ignoreParseErrors")));
     }
 
     private static List<String> getDecoderFieldNames(Object decoder) {

@@ -20,8 +20,9 @@ export MAVEN_HOME=/opt/buildtools/apache-maven-3.9.9
 export PATH="${MAVEN_HOME}/bin:${JAVA_HOME}/bin:${JAVA_HOME}/jre/bin:$PATH"
 export CLASSPATH=${JAVA_HOME}/lib:${JAVA_HOME}/jre/lib:$CLASSPATH
 export MAVEN_OPTS="${MAVEN_OPTS:-} -Dmaven.repo.local=/home/jenkins/agent/build_cache/.maven_cache"
-export omnihelper_version="2.0.0"
-export Product_Version="26.3.RC1"
+# 版本号优先取流水线入参，未传入时回落到默认值
+export omnihelper_version="${omnihelper_version:-2.0.0}"
+export Product_Version="${Product_Version:-26.3.RC1}"
 mkdir -p ${WORKSPACE}/output
 
 function centos7_x86_build(){
@@ -45,8 +46,9 @@ function BoostKit_omnistream_version_info(){
 
 function dopackage(){
     pushd ${WORKSPACE}
-    wget https://boostkit-bigdata-public.obs.cn-north-4.myhuaweicloud.com/artifact/OmniHelper/cache/omnihelper_release_arm.tar.gz
-    wget https://boostkit-bigdata-public.obs.cn-north-4.myhuaweicloud.com/artifact/OmniHelper/cache/omnihelper_release_x86.tar.gz
+    # 编译产物由 version_build_omnihelper.yml 上传到 buildcache，按分支 + 编译平台分段存放
+    wget -q "https://boostkit-bigdata-public.obs.cn-north-4.myhuaweicloud.com/buildcache/OmniHelper/${omnihelper_branch}/arm_compile/release/omnihelper_release_arm.tar.gz"
+    wget -q "https://boostkit-bigdata-public.obs.cn-north-4.myhuaweicloud.com/buildcache/OmniHelper/${omnihelper_branch}/x86_compile/release/omnihelper_release_x86.tar.gz"
     BoostKit_omnistream_version_info
     cp -rvf ${WORKSPACE}/OmniAdaptor/omnihelper/README.md ./
     zip BoostKit-omniruntime-omnihelper-${omnihelper_version}.zip *.tar.gz version.txt README.md

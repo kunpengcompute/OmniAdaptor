@@ -1,0 +1,61 @@
+name: omnihelper Version Build
+
+on:
+  workflow_call:
+    inputs:
+      docker_img:
+        required: true
+        type: string
+      omnihelper_branch:
+        required: true
+        type: string
+      compile_option:
+        required: true
+        type: string
+      arch:
+        required: true
+        type: string
+    secrets:
+      BOOSTKIT_OBS_OIDC_TRUST_Nightly:
+        description: '华为云 OBS OIDC 身份提供商名称（Nightly）'
+        required: true
+      BOOSTKIT_OBS_IAM_ACCOUNT_Nightly:
+        description: '华为云 OBS IAM 账号 ID（Nightly）'
+        required: true
+
+permissions:
+  repository: read
+  id-token: write
+
+jobs:
+  JOB_Compile:
+    name: omnihelper Compile
+    select: selected_by_default
+    runs-on: ["self-hosted", "openeuler", "${{ inputs.arch }}", "cpu=16"]
+    container:
+      image: ${{ inputs.docker_img }}
+    env:
+      omnihelper_branch: ${{ inputs.omnihelper_branch }}
+    steps:
+      - name: checkout_build_scripts
+        uses: checkout
+        with:
+          ref: ${{ inputs.omnihelper_branch }}
+          path: OmniAdaptor
+      - name: build
+        run: |-
+          bash OmniAdaptor/.gitcode/scripts/OmniHelper_build.sh ${{ inputs.compile_option }}
+      - name: oidc-auth
+        uses: huaweicloud-oidc-auth
+        with:
+          audience: ${{ secrets.BOOSTKIT_OBS_OIDC_TRUST_Nightly }}
+          region: cn-north-4
+          agency_urn: iam::${{ secrets.BOOSTKIT_OBS_IAM_ACCOUNT_Nightly }}:agency:${{ secrets.BOOSTKIT_OBS_OIDC_TRUST_Nightly }}
+          provider_urn: iam::${{ secrets.BOOSTKIT_OBS_IAM_ACCOUNT_Nightly }}:oidcProvider:${{ secrets.BOOSTKIT_OBS_OIDC_TRUST_Nightly }}
+      - name: upload tarball to buildcache
+        uses: obs-upload
+        with:
+          endpoint: obs.cn-north-4.myhuaweicloud.com
+          bucket: boostkit-bigdata-public
+          artifact-path: output/*.tar.gz
+          object-prefix: buildcache/OmniHelper/${{ inputs.omnihelper_branch }}/${{ inputs.compile_option }}/release/

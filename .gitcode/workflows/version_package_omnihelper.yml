@@ -1,0 +1,68 @@
+name: omnihelper Version Package
+
+on:
+  workflow_call:
+    inputs:
+      docker_img:
+        required: true
+        type: string
+      omnihelper_branch:
+        required: true
+        type: string
+      componentVersion:
+        required: true
+        type: string
+      omnihelper_version:
+        required: true
+        type: string
+      Product_Version:
+        required: true
+        type: string
+    secrets:
+      BOOSTKIT_OBS_OIDC_TRUST_Nightly:
+        description: '华为云 OBS OIDC 身份提供商名称（Nightly）'
+        required: true
+      BOOSTKIT_OBS_IAM_ACCOUNT_Nightly:
+        description: '华为云 OBS IAM 账号 ID（Nightly）'
+        required: true
+
+permissions:
+  repository: read
+  id-token: write
+
+jobs:
+  JOB_Package:
+    name: omnihelper Package
+    select: selected_by_default
+    runs-on: ["self-hosted", "openeuler", "arm", "cpu=16"]
+    container:
+      image: ${{ inputs.docker_img }}
+    env:
+      omnihelper_branch: ${{ inputs.omnihelper_branch }}
+      componentVersion: ${{ inputs.componentVersion }}
+      omnihelper_version: ${{ inputs.omnihelper_version }}
+      Product_Version: ${{ inputs.Product_Version }}
+    steps:
+      - name: checkout_build_scripts
+        uses: checkout
+        with:
+          ref: ${{ inputs.omnihelper_branch }}
+          path: OmniAdaptor
+      - name: package omnihelper
+        run: |-
+          bash OmniAdaptor/.gitcode/scripts/OmniHelper_build.sh package
+      - name: oidc-auth
+        uses: huaweicloud-oidc-auth
+        with:
+          audience: ${{ secrets.BOOSTKIT_OBS_OIDC_TRUST_Nightly }}
+          region: cn-north-4
+          agency_urn: iam::${{ secrets.BOOSTKIT_OBS_IAM_ACCOUNT_Nightly }}:agency:${{ secrets.BOOSTKIT_OBS_OIDC_TRUST_Nightly }}
+          provider_urn: iam::${{ secrets.BOOSTKIT_OBS_IAM_ACCOUNT_Nightly }}:oidcProvider:${{ secrets.BOOSTKIT_OBS_OIDC_TRUST_Nightly }}
+      - name: upload omnihelper release artifact
+        id: upload_obs
+        uses: obs-upload
+        with:
+          endpoint: obs.cn-north-4.myhuaweicloud.com
+          bucket: boostkit-bigdata-public
+          artifact-path: output/*.zip*
+          object-prefix: artifact/OmniHelper/${{ inputs.omnihelper_branch }}/${{ inputs.componentVersion }}/release/

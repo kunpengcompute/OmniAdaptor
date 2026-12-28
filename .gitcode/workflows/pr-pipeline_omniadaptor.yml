@@ -30,7 +30,7 @@ defaults:
 
 concurrency: # 并发控制
   enable: true             # 启用并发控制
-  max: 3                   # 最大并发运行数（范围1-5）：同一工作流最多3个运行同时执行
+  max: 5                   # 最大并发运行数（范围1-5）：同一工作流最多5个运行同时执行
   exceed-action: QUEUE     # 超出并发上限的策略：QUEUE排队等待（另一选项IGNORE=直接忽略新触发）
   preemption:              # 抢占策略：新事件到来时取消同组正在运行的旧运行
     enable: true           # 启用抢占（默认true）
@@ -139,8 +139,10 @@ stages: #阶段，不超过16个阶段，不超过256个job
                 echo "need_build_omnihelper=yes" >> "$ATOMGIT_OUTPUT"
                 echo "need_build_omnistream=yes" >> "$ATOMGIT_OUTPUT"
               else
-                echo "need_build_omnihelper=${{ steps.filter-dirs.outputs.omnihelper }}" >> "$ATOMGIT_OUTPUT"
-                echo "need_build_omnistream=${{ steps.filter-dirs.outputs.omnistream }}" >> "$ATOMGIT_OUTPUT"
+                if [ "${{ steps.filter-dirs.outputs.omnihelper }}" = "true" ]; then h=yes; else h=no; fi
+                if [ "${{ steps.filter-dirs.outputs.omnistream }}" = "true" ]; then s=yes; else s=no; fi
+                echo "need_build_omnihelper=$h" >> "$ATOMGIT_OUTPUT"
+                echo "need_build_omnistream=$s" >> "$ATOMGIT_OUTPUT"
               fi
       sca-pr:
         name: sca-pr

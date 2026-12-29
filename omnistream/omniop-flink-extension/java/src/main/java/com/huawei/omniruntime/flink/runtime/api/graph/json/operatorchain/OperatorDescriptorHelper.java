@@ -205,7 +205,7 @@ public class OperatorDescriptorHelper {
         if (!"JsonRowDataSerializationSchema".equals(valueSerializerName) && !isDebeziumJson) {
             return;
         }
-        RowType rowType = resolveSinkRowType(valueSerializationSchema, isDebeziumJson);
+        RowType rowType = resolveSinkRowType(opDesc.getName(), valueSerializationSchema, isDebeziumJson);
         if (rowType == null) {
             return;
         }
@@ -247,20 +247,41 @@ public class OperatorDescriptorHelper {
         opDesc.setDescription(jsonString);
     }
 
-    private static RowType resolveSinkRowType(Object valueSerializationSchema, boolean isDebeziumJson) {
+    private static RowType resolveSinkRowType(
+            String operatorName, Object valueSerializationSchema, boolean isDebeziumJson) {
         if (!isDebeziumJson) {
             return ReflectionUtils.retrievePrivateField(valueSerializationSchema, "rowType");
         }
-        Object jsonSerializer = ReflectionUtils.retrievePrivateField(valueSerializationSchema, "jsonSerializer");
-        if (jsonSerializer == null) {
+        try {
+            Object jsonSerializer = ReflectionUtils.retrievePrivateField(valueSerializationSchema, "jsonSerializer");
+            if (jsonSerializer == null
+                    || !"JsonRowDataSerializationSchema".equals(jsonSerializer.getClass().getSimpleName())) {
+                LOG.warn("Cannot resolve Debezium sink row type for {}: inner json serializer is missing or unsupported.",
+                        operatorName);
+                return null;
+            }
+            Object wrappedRowTypeObj = ReflectionUtils.retrievePrivateField(jsonSerializer, "rowType");
+            if (!(wrappedRowTypeObj instanceof RowType)) {
+                LOG.warn("Cannot resolve Debezium sink row type for {}: wrapped row type is missing or invalid.",
+                        operatorName);
+                return null;
+            }
+            RowType wrappedRowType = (RowType) wrappedRowTypeObj;
+            if (wrappedRowType.getFields().size() != 3) {
+                LOG.warn("Cannot resolve Debezium sink row type for {}: expected before/after/op envelope.",
+                        operatorName);
+                return null;
+            }
+            LogicalType payloadType = wrappedRowType.getFields().get(1).getType();
+            if (!(payloadType instanceof RowType)) {
+                LOG.warn("Cannot resolve Debezium sink row type for {}: after field is not a row type.", operatorName);
+                return null;
+            }
+            return (RowType) payloadType;
+        } catch (RuntimeException e) {
+            LOG.warn("Cannot resolve Debezium sink row type for {}, skip native sink descriptor.", operatorName, e);
             return null;
         }
-        RowType wrappedRowType = ReflectionUtils.retrievePrivateField(jsonSerializer, "rowType");
-        if (wrappedRowType == null || wrappedRowType.getFields().size() != 3) {
-            return null;
-        }
-        LogicalType payloadType = wrappedRowType.getFields().get(1).getType();
-        return payloadType instanceof RowType ? (RowType) payloadType : null;
     }
 
     public static String getFieldType(LogicalType fieldType){

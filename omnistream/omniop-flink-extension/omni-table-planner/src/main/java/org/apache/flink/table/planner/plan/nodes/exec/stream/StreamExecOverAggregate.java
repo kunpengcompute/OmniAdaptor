@@ -106,7 +106,7 @@ import static org.apache.flink.util.Preconditions.checkNotNull;
  * (processing-time frames - UNBOUNDED PRECEDING, ROWS N PRECEDING or RANGE
  * &lt;interval&gt; PRECEDING -, or event-time frames over a TIMESTAMP(3) order key -
  * ROWS/RANGE x UNBOUNDED/N PRECEDING -, no constant aggregate arguments, no FILTER
- * clause, no DISTINCT, aggregate functions limited to SUM/COUNT over BIGINT plus
+ * clause, no DISTINCT, aggregate functions limited to SUM/COUNT over BIGINT or INTEGER plus
  * MAX/MIN on the unbounded frame only (the native MinMaxFunction has no retract, so
  * the bounded frames stay on the Java path for MAX/MIN), partition keys over the
  * native key whitelist), the transformation description is extended with a JSON
@@ -199,7 +199,7 @@ public class StreamExecOverAggregate extends ExecNodeBase<RowData>
 
     /** Native v1 aggregate-argument types for SUM/MAX/MIN. */
     private static final Set<String> NATIVE_AGG_ARG_TYPES =
-            new HashSet<>(Collections.singletonList("BIGINT"));
+            new HashSet<>(Arrays.asList("BIGINT", "INTEGER"));
 
     /** Native v1 partition-key types (mirrors the GroupAggregate key whitelist). */
     private static final Set<String> NATIVE_PARTITION_KEY_TYPES =
@@ -395,7 +395,7 @@ public class StreamExecOverAggregate extends ExecNodeBase<RowData>
 
         // OmniStream native path: only the v1 whitelist (UNBOUNDED PRECEDING or
         // ROWS/RANGE N PRECEDING over proc-time or a TIMESTAMP(3) event-time
-        // order key, plain single-argument SUM/COUNT over BIGINT plus MAX/MIN
+        // order key, plain single-argument SUM/COUNT over BIGINT or INTEGER plus MAX/MIN
         // on the unbounded frame only, native key types, no constant aggregate
         // arguments / FILTER / DISTINCT) receives the JSON description;
         // everything else keeps the plain planner description and falls back

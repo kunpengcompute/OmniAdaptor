@@ -18,7 +18,6 @@ import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -83,7 +82,7 @@ public class ValidateOverAggOPStrategy extends AbstractValidateOperatorStrategy 
             "MIN"));
 
     /** v1 aggregate-argument types for SUM/MAX/MIN (COUNT accepts any whitelisted type). */
-    private static final List<String> SUPPORT_AGG_ARG_TYPES = Collections.singletonList("BIGINT");
+    private static final List<String> SUPPORT_AGG_ARG_TYPES = Arrays.asList("BIGINT", "INTEGER");
 
     private static final List<String> SUPPORT_PARTITION_KEY_TYPES =
             Arrays.asList("BIGINT", "INTEGER", "VARCHAR(2147483647)");

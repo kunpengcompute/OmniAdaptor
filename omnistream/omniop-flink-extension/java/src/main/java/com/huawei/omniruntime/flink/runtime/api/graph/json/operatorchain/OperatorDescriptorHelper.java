@@ -199,10 +199,16 @@ public class OperatorDescriptorHelper {
         jsonMap.put("topic", topic);
 
         Object valueSerializationSchema = ReflectionUtils.retrievePrivateField(recordSerializer, "valueSerialization");
-        if (!"JsonRowDataSerializationSchema".equals(valueSerializationSchema.getClass().getSimpleName())) {
+        String valueSerializerName = valueSerializationSchema == null
+                ? null : valueSerializationSchema.getClass().getSimpleName();
+        boolean isDebeziumJson = "DebeziumJsonSerializationSchema".equals(valueSerializerName);
+        if (!"JsonRowDataSerializationSchema".equals(valueSerializerName) && !isDebeziumJson) {
             return;
         }
-        RowType rowType = ReflectionUtils.retrievePrivateField(valueSerializationSchema, "rowType");
+        RowType rowType = resolveSinkRowType(valueSerializationSchema, isDebeziumJson);
+        if (rowType == null) {
+            return;
+        }
         if (OmniGraphOverride.isUpsertKafkaDescription(opDesc.getDescription())) {
             jsonMap.putAll(new JSONObject(opDesc.getDescription()).toMap());
             Object keySerialization = ReflectionUtils.retrievePrivateField(recordSerializer, "keySerialization");
@@ -227,6 +233,9 @@ public class OperatorDescriptorHelper {
                     inputFieldList.add(field.getName());
                 }
             }
+            if (isDebeziumJson) {
+                jsonMap.put("format", "debezium-json");
+            }
             jsonMap.put("inputTypes", inputTypeList);
             jsonMap.put("inputFields", inputFieldList);
         }
@@ -236,6 +245,22 @@ public class OperatorDescriptorHelper {
             LOG.error("writeValueAsString error", e);
         }
         opDesc.setDescription(jsonString);
+    }
+
+    private static RowType resolveSinkRowType(Object valueSerializationSchema, boolean isDebeziumJson) {
+        if (!isDebeziumJson) {
+            return ReflectionUtils.retrievePrivateField(valueSerializationSchema, "rowType");
+        }
+        Object jsonSerializer = ReflectionUtils.retrievePrivateField(valueSerializationSchema, "jsonSerializer");
+        if (jsonSerializer == null) {
+            return null;
+        }
+        RowType wrappedRowType = ReflectionUtils.retrievePrivateField(jsonSerializer, "rowType");
+        if (wrappedRowType == null || wrappedRowType.getFields().size() != 3) {
+            return null;
+        }
+        LogicalType payloadType = wrappedRowType.getFields().get(1).getType();
+        return payloadType instanceof RowType ? (RowType) payloadType : null;
     }
 
     public static String getFieldType(LogicalType fieldType){

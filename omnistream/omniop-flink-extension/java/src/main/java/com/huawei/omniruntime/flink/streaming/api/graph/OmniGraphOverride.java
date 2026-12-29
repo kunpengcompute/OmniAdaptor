@@ -1712,12 +1712,28 @@ public final class OmniGraphOverride {
         Object recordSerializer = ReflectionUtils.retrievePrivateField(sink, "recordSerializer");
         Object valueSerialization = ReflectionUtils
                 .retrievePrivateField(recordSerializer, "valueSerialization");
+        String valueSerializerName = valueSerialization == null
+                ? null : valueSerialization.getClass().getSimpleName();
+        boolean isDebeziumJson = "DebeziumJsonSerializationSchema".equals(valueSerializerName);
         if (valueSerialization == null
-                || !"JsonRowDataSerializationSchema".equals(valueSerialization.getClass().getSimpleName())) {
+                || (!"JsonRowDataSerializationSchema".equals(valueSerializerName) && !isDebeziumJson)) {
             LOG.info("Sink {} falls back to stock Flink: Kafka value serializer must be "
-                            + "JsonRowDataSerializationSchema, got {}",
-                    operatorName, valueSerialization == null ? null : valueSerialization.getClass().getSimpleName());
+                            + "JsonRowDataSerializationSchema or DebeziumJsonSerializationSchema, got {}",
+                    operatorName, valueSerializerName);
             return false;
+        }
+        if (isDebeziumJson) {
+            if (upsert) {
+                LOG.info("Sink {} falls back to stock Flink: Debezium JSON serialization is only supported "
+                        + "for non-upsert Kafka sinks", operatorName);
+                return false;
+            }
+            if (!validateDebeziumJsonSink(valueSerialization)) {
+                LOG.info("Sink {} falls back to stock Flink: unsupported Debezium JSON serialization "
+                        + "options or row type", operatorName);
+                return false;
+            }
+            return true;
         }
         if (!upsert) {
             return true;
@@ -1745,6 +1761,34 @@ public final class OmniGraphOverride {
         Object timestampFormat = ReflectionUtils.retrievePrivateField(schema, "timestampFormat");
         return "SQL".equals(String.valueOf(timestampFormat))
                 && Boolean.FALSE.equals(ReflectionUtils.retrievePrivateField(schema, "encodeDecimalAsPlainNumber"));
+    }
+
+    static boolean validateDebeziumJsonSink(Object valueSerialization) {
+        try {
+            Object jsonSerializer = ReflectionUtils.retrievePrivateField(valueSerialization, "jsonSerializer");
+            if (jsonSerializer == null
+                    || !"JsonRowDataSerializationSchema".equals(jsonSerializer.getClass().getSimpleName())) {
+                return false;
+            }
+            Object timestampFormat = ReflectionUtils.retrievePrivateField(jsonSerializer, "timestampFormat");
+            if (!"SQL".equals(String.valueOf(timestampFormat))) {
+                return false;
+            }
+            Object wrappedRowType = ReflectionUtils.retrievePrivateField(jsonSerializer, "rowType");
+            if (!(wrappedRowType instanceof RowType)) {
+                return false;
+            }
+            List<RowType.RowField> fields = ((RowType) wrappedRowType).getFields();
+            return fields.size() == 3
+                    && "before".equals(fields.get(0).getName())
+                    && fields.get(0).getType() instanceof RowType
+                    && "after".equals(fields.get(1).getName())
+                    && fields.get(1).getType() instanceof RowType
+                    && "op".equals(fields.get(2).getName());
+        } catch (RuntimeException e) {
+            LOG.info("Failed to inspect Debezium JSON serialization schema, fall back to Flink.", e);
+            return false;
+        }
     }
 
     private static boolean validateSource(String operatorName, String operatorDescription,

@@ -26,13 +26,7 @@ repos:
     hooks:
       - id: codespell
         args: ["-L", "ErrorProne,errorprone,plugable,invokable"]
-  - repo: https://gitcode.com/gh_mirrors/ma/markdownlint-cli
-    rev: v0.46.0
-    hooks:
-      - id: markdownlint
-        exclude: '.*\.inc\.md$|.*report_template\.md$|.*contributors\.md$|.*PULL_REQUEST_TEMPLATE\.md$|^docs/|\.md$'
-        stages: [manual]
-        description: "Markdown format check (run in CI: pre-commit run markdownlint --all-files)"
+
   - repo: local
     hooks:
       - id: spotless-check

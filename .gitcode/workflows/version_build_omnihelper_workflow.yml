@@ -1,0 +1,66 @@
+name: OmniHelper Version BuildFlow
+
+on:
+  workflow_dispatch:
+    inputs:
+      omnihelper_branch:
+        required: true
+        default: 'master'
+        type: string
+      componentVersion:
+        required: true
+        default: '26.3.0.B001'
+        type: string
+      omnihelper_version:
+        required: true
+        default: '2.0.0'
+        type: string
+      Product_Version:
+        required: true
+        default: '26.3.0'
+        type: string
+
+env:
+  docker_img_openeuler2203: swr.cn-north-4.myhuaweicloud.com/cloud_boostkit/openeuler_22.03_lts_sp3:omniadaptor_arm_01
+  docker_img_centos7_9: swr.cn-north-4.myhuaweicloud.com/cloud_boostkit/centos7.9:omniadaptor_x86_01
+
+stages:
+  stage1:
+    name: 编译与发布
+    select: selected_by_default
+    jobs:
+      omnihelper_openEuler2203_arm:
+        name: omnihelper_openEuler2203_arm
+        uses: .gitcode/workflows/version_build_omnihelper.yml
+        with:
+          docker_img: ${{ env.docker_img_openeuler2203 }}
+          omnihelper_branch: ${{ inputs.omnihelper_branch }}
+          compile_option: arm_compile
+          arch: arm
+        secrets:
+          BOOSTKIT_OBS_OIDC_TRUST_Nightly: ${{ secrets.BOOSTKIT_OBS_OIDC_TRUST_Nightly }}
+          BOOSTKIT_OBS_IAM_ACCOUNT_Nightly: ${{ secrets.BOOSTKIT_OBS_IAM_ACCOUNT_Nightly }}
+      omnihelper_centos7_9_x86:
+        name: omnihelper_centos7.9_x86
+        uses: .gitcode/workflows/version_build_omnihelper.yml
+        with:
+          docker_img: ${{ env.docker_img_centos7_9 }}
+          omnihelper_branch: ${{ inputs.omnihelper_branch }}
+          compile_option: x86_compile
+          arch: x86
+        secrets:
+          BOOSTKIT_OBS_OIDC_TRUST_Nightly: ${{ secrets.BOOSTKIT_OBS_OIDC_TRUST_Nightly }}
+          BOOSTKIT_OBS_IAM_ACCOUNT_Nightly: ${{ secrets.BOOSTKIT_OBS_IAM_ACCOUNT_Nightly }}
+      package_and_upload_obs:
+        name: package_and_upload_obs
+        uses: .gitcode/workflows/version_package_omnihelper.yml
+        needs: [omnihelper_openEuler2203_arm, omnihelper_centos7_9_x86]
+        with:
+          docker_img: ${{ env.docker_img_openeuler2203 }}
+          omnihelper_branch: ${{ inputs.omnihelper_branch }}
+          componentVersion: ${{ inputs.componentVersion }}
+          omnihelper_version: ${{ inputs.omnihelper_version }}
+          Product_Version: ${{ inputs.Product_Version }}
+        secrets:
+          BOOSTKIT_OBS_OIDC_TRUST_Nightly: ${{ secrets.BOOSTKIT_OBS_OIDC_TRUST_Nightly }}
+          BOOSTKIT_OBS_IAM_ACCOUNT_Nightly: ${{ secrets.BOOSTKIT_OBS_IAM_ACCOUNT_Nightly }}

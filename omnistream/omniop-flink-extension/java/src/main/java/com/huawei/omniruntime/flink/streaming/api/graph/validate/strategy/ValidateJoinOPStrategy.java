@@ -95,17 +95,36 @@ public class ValidateJoinOPStrategy extends AbstractValidateOperatorStrategy {
         // InputSideHasUniqueKey inputs are also covered: update/retract messages carry the
         // full old row, so locating state entries by row content is equivalent to locating
         // them by unique key, and the per-row count stays 1 for unique-key inputs.
+        // UnexpectedKeyChanges inputs (a keyed/PK table whose join key is not the
+        // primary key, so a record's join key can change across updates) are safe
+        // for the same reason: the retract message carries the full old row with
+        // the OLD join key value, the native view partitions state by join key, and
+        // StreamingJoinOperator's state names are fixed "left-records"/"right-records"
+        // literals that always build the InputSideHasNoUniqueKey view regardless of
+        // the inputSpec, so the retraction lands in the old key's bucket.
+        // "HasUniqueKey" is the Flink 1.16 JoinInputSideSpec enum spelling of the
+        // unique-key-input case (the strategy previously compared against the
+        // never-emitted "InputSideHasUniqueKey" spelling, so every unique-key
+        // side was silently rejected); both spellings are accepted.
         if (!operatorInfoMap.get("leftInputSpec").equals("NoUniqueKey")
                 && !operatorInfoMap.get("leftInputSpec").equals("JoinKeyContainsUniqueKey")
-                && !operatorInfoMap.get("leftInputSpec").equals("InputSideHasUniqueKey")) {
-            LOG.warn("leftInputSpec only supports NoUniqueKey/JoinKeyContainsUniqueKey/InputSideHasUniqueKey");
+                && !operatorInfoMap.get("leftInputSpec").equals("InputSideHasUniqueKey")
+                && !operatorInfoMap.get("leftInputSpec").equals("HasUniqueKey")
+                && !operatorInfoMap.get("leftInputSpec").equals("UnexpectedKeyChanges")) {
+            LOG.warn("leftInputSpec only supports"
+                    + " NoUniqueKey/JoinKeyContainsUniqueKey/InputSideHasUniqueKey/HasUniqueKey/UnexpectedKeyChanges,"
+                    + " got " + operatorInfoMap.get("leftInputSpec"));
             return false;
         }
 
         if (!operatorInfoMap.get("rightInputSpec").equals("NoUniqueKey")
                 && !operatorInfoMap.get("rightInputSpec").equals("JoinKeyContainsUniqueKey")
-                && !operatorInfoMap.get("rightInputSpec").equals("InputSideHasUniqueKey")) {
-            LOG.warn("rightInputSpec only supports NoUniqueKey/JoinKeyContainsUniqueKey/InputSideHasUniqueKey");
+                && !operatorInfoMap.get("rightInputSpec").equals("InputSideHasUniqueKey")
+                && !operatorInfoMap.get("rightInputSpec").equals("HasUniqueKey")
+                && !operatorInfoMap.get("rightInputSpec").equals("UnexpectedKeyChanges")) {
+            LOG.warn("rightInputSpec only supports"
+                    + " NoUniqueKey/JoinKeyContainsUniqueKey/InputSideHasUniqueKey/HasUniqueKey/UnexpectedKeyChanges,"
+                    + " got " + operatorInfoMap.get("rightInputSpec"));
             return false;
         }
 

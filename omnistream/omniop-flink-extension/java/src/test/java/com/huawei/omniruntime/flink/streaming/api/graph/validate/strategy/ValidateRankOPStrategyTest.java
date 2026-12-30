@@ -52,6 +52,26 @@ class ValidateRankOPStrategyTest {
         return jsonMap;
     }
 
+    @Test
+    void appendOnlyTopNSupportsBothDirectionsForOneBigintKey() {
+        Map<String, Object> plan = retractableDescription();
+        plan.put("processFunction", "AppendOnlyTopNFunction");
+        plan.put("partitionKey", list(1));
+        plan.put("sortFieldIndices", list(1));
+        assertTrue(strategy.executeValidateOperator(plan));
+        plan.put("sortAscendingOrders", list(false));
+        assertTrue(strategy.executeValidateOperator(plan));
+
+        plan.put("sortAscendingOrders", list());
+        assertFalse(strategy.executeValidateOperator(plan));
+        plan.put("sortAscendingOrders", list(true));
+        plan.put("sortFieldIndices", list(2));
+        assertFalse(strategy.executeValidateOperator(plan));
+        plan.put("sortFieldIndices", list(1, 1));
+        plan.put("sortAscendingOrders", list(true, false));
+        assertFalse(strategy.executeValidateOperator(plan));
+    }
+
     private static Map<String, Object> updatableDescription() {
         Map<String, Object> jsonMap = retractableDescription();
         jsonMap.put("processFunction", "UpdatableTopNFunction");

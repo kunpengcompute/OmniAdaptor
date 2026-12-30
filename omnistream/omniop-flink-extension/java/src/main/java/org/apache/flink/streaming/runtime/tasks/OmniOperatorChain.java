@@ -34,6 +34,7 @@ package org.apache.flink.streaming.runtime.tasks;
 
 import com.huawei.omniruntime.flink.runtime.tasks.OmniDataTypesMap;
 import com.huawei.omniruntime.flink.table.types.logical.LogicalTypeDescriptor;
+import com.huawei.omniruntime.flink.utils.JsonUtils;
 import com.huawei.omniruntime.flink.utils.UdfUtil;
 
 import org.apache.flink.api.common.JobID;
@@ -75,7 +76,7 @@ public final class OmniOperatorChain {
 
         chainData.put("operators", prepareJSONOperators(chainData, allOperatorWrappers, jobID));
         chainData.put("type", type);
-        return chainData.toString();
+        return JsonUtils.escapeNonAscii(chainData.toString());
     }
 
     public static String prepareJSONConfiguration(StreamOperatorWrapper<?, ?> firstOperatorWrapper) {
@@ -83,7 +84,7 @@ public final class OmniOperatorChain {
 
         chainData.put("operators", prepareJSONOperators(chainData, new StreamOperatorWrapper.ReadIterator(firstOperatorWrapper, false), null));
 
-        return chainData.toString();
+        return JsonUtils.escapeNonAscii(chainData.toString());
     }
 
     private static JSONArray prepareJSONOperators(JSONObject chatData, Iterable<StreamOperatorWrapper<?, ?>> it, JobID jobID) {

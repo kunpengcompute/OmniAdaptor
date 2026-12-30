@@ -60,6 +60,7 @@ public class JsonHelper {
         objectMapper.configure(
                 DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
                 false); // Handle unknown properties gracefully
+        objectMapper.configure(JsonGenerator.Feature.ESCAPE_NON_ASCII, true);
     }
 
     public static ObjectMapper getObjectMapper() {
@@ -83,6 +84,7 @@ public class JsonHelper {
     public static <T> String toJsonWithAllFields(T o) {
         try {
             ObjectMapper objectMapper = new ObjectMapper();
+            objectMapper.configure(JsonGenerator.Feature.ESCAPE_NON_ASCII, true);
             objectMapper.addMixIn(IncrementalRemoteKeyedStateHandle.class, IncrementalHandleMixin.class);
             SimpleModule flinkPathModule = new SimpleModule()
                     .addSerializer(Path.class, new JsonSerializer<Path>() {

@@ -56,6 +56,7 @@ import org.apache.flink.streaming.runtime.operators.sink.SinkWriterOperatorFacto
 import org.apache.flink.table.runtime.operators.bundle.KeyedMapBundleOperator;
 import org.apache.flink.table.runtime.operators.sink.OutputConversionOperator;
 import org.apache.flink.table.runtime.operators.source.InputConversionOperator;
+import org.apache.flink.table.runtime.operators.sort.RowTimeSortOperator;
 import org.apache.flink.table.runtime.typeutils.AbstractRowDataSerializer;
 import org.apache.flink.table.runtime.typeutils.RowDataSerializer;
 import org.apache.flink.table.types.logical.ArrayType;
@@ -425,12 +426,22 @@ public final class OmniGraphOverride {
                 String operatorName = node.getOperatorName();
                 boolean isWindow = operatorName != null && operatorName.contains("Window");
                 nowChainDoSplit = nowChainDoSplit || isWindow
-                        || isRowTimeIntervalJoin(node) || containsCurrentWatermark(node);
+                        || isRowTimeSort(node) || isRowTimeIntervalJoin(node)
+                        || containsCurrentWatermark(node);
             }
             vertexConfig.setSplitWatermark(otherChainDoSplit || nowChainDoSplit);
         }
         return vertexConfig.isSplitWatermark();
     }
+
+    private static boolean isRowTimeSort(StreamNode node) {
+        // RowTimeSort drops rows behind its last triggered event-time timestamp.
+        // Preserve row/watermark order inside batches; ProcTimeSort has no such dependency.
+        return node.getOperatorFactory() instanceof SimpleOperatorFactory
+                && ((SimpleOperatorFactory<?>) node.getOperatorFactory()).getOperator()
+                        instanceof RowTimeSortOperator;
+    }
+
     /**
      * Detect a native row-time interval join from its operator description
      * ({@code "operator":"RowTimeIntervalJoin"}).

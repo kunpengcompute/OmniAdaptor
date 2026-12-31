@@ -58,8 +58,10 @@ public final class ValidateWindowDeduplicateOPStrategy extends AbstractValidateO
             }
             String type = stripNotNull((String) field);
             if (!"BIGINT".equals(type) && !"INTEGER".equals(type) && !TIMESTAMP.equals(type)
-                    && !"STRING".equals(type) && !"VARCHAR".equals(type)
-                    && !type.matches("VARCHAR\\([1-9][0-9]*\\)")) {
+                    && !"BOOLEAN".equals(type) && !"DATE".equals(type)
+                    && !"TIME_WITHOUT_TIME_ZONE(0)".equals(type) && !"TIME(0)".equals(type)
+                    && !"STRING".equals(type) && !"VARCHAR".equals(type) && !"CHAR".equals(type)
+                    && !type.matches("(?:VAR)?CHAR\\([1-9][0-9]*\\)")) {
                 return false;
             }
         }

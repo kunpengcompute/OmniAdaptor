@@ -457,13 +457,17 @@ public class ValidateRankOPStrategy extends AbstractValidateOperatorStrategy {
 
     private boolean validateTopNFunction(Map<String, Object> operatorInfoMap, List<String> inputTypeList,
                                          List<Integer> sortFieldIds, List<Boolean> sortAscendingOrders) {
-        // TOP N  more strict condition
         if (!operatorInfoMap.get("processFunction").equals("AppendOnlyTopNFunction")) {
             return true;
         }
 
-        return sortFieldIds.size() <= 1 && stripNotNull(inputTypeList.get(sortFieldIds.get(0))).equals("BIGINT")
-                && !sortAscendingOrders.get(0);
+        if (sortFieldIds == null || sortFieldIds.size() != 1 || sortAscendingOrders == null
+                || sortAscendingOrders.size() != 1 || sortAscendingOrders.get(0) == null) {
+            return false;
+        }
+        Integer sortId = sortFieldIds.get(0);
+        return sortId != null && sortId >= 0 && sortId < inputTypeList.size()
+                && "BIGINT".equals(stripNotNull(inputTypeList.get(sortId)));
     }
 
     private boolean validateFirstNFunction(Map<String, Object> operatorInfoMap, List<String> inputTypeList,

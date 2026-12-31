@@ -129,8 +129,19 @@ class ValidateWindowDeduplicateOPStrategyTest {
     }
 
     @Test
+    void acceptsAdditionalPayloadFields() {
+        Map<String, Object> input = description();
+        input.put("inputTypes", Arrays.asList("BIGINT", "CHAR", "TIMESTAMP_WITHOUT_TIME_ZONE(3)",
+                "TIMESTAMP_WITHOUT_TIME_ZONE(3)", "CHAR(10) NOT NULL", "BOOLEAN", "DATE NOT NULL",
+                "TIME_WITHOUT_TIME_ZONE(0)", "TIME(0)"));
+        input.put("outputTypes", input.get("inputTypes"));
+        assertTrue(validator.executeValidateOperator(input));
+    }
+
+    @Test
     void rejectsUnsupportedPayloadAndPrecision() {
-        for (String type : Arrays.asList("DOUBLE", "BOOLEAN", "DECIMAL128", "ARRAY<BIGINT>",
+        for (String type : Arrays.asList("DOUBLE", "CHAR(0)", "DECIMAL128", "ARRAY<BIGINT>",
+                "TIME_WITHOUT_TIME_ZONE(3)", "TIME(1)",
                 "TIMESTAMP_WITHOUT_TIME_ZONE(9)", "TIMESTAMP_WITH_LOCAL_TIME_ZONE(3)")) {
             Map<String, Object> input = description();
             input.put("inputTypes", Arrays.asList("BIGINT", type, "TIMESTAMP_WITHOUT_TIME_ZONE(3)",

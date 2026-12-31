@@ -15,12 +15,19 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 public final class ValidateWindowDeduplicateOPStrategy extends AbstractValidateOperatorStrategy {
     private static final Logger LOG = LoggerFactory.getLogger(ValidateWindowDeduplicateOPStrategy.class);
     private static final String TIMESTAMP = "TIMESTAMP_WITHOUT_TIME_ZONE(3)";
+    private static final Set<String> SUPPORTED_FIELD_TYPES = new HashSet<>(Arrays.asList(
+            "BIGINT", "INTEGER", TIMESTAMP, "BOOLEAN", "DATE", "TIME_WITHOUT_TIME_ZONE(0)", "TIME(0)",
+            "STRING", "VARCHAR", "CHAR"));
+    private static final Pattern CHAR_WITH_LENGTH = Pattern.compile("(?:VAR)?CHAR\\([1-9][0-9]*\\)");
 
     @Override
     public boolean executeValidateOperator(Map<String, Object> info) {
@@ -57,9 +64,7 @@ public final class ValidateWindowDeduplicateOPStrategy extends AbstractValidateO
                 return false;
             }
             String type = stripNotNull((String) field);
-            if (!"BIGINT".equals(type) && !"INTEGER".equals(type) && !TIMESTAMP.equals(type)
-                    && !"STRING".equals(type) && !"VARCHAR".equals(type)
-                    && !type.matches("VARCHAR\\([1-9][0-9]*\\)")) {
+            if (!SUPPORTED_FIELD_TYPES.contains(type) && !CHAR_WITH_LENGTH.matcher(type).matches()) {
                 return false;
             }
         }

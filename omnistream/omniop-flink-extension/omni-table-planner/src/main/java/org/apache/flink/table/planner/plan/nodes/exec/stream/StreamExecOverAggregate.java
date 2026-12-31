@@ -197,7 +197,13 @@ public class StreamExecOverAggregate extends ExecNodeBase<RowData>
     private static final Set<String> NATIVE_AGG_FUNCTIONS =
             new HashSet<>(Arrays.asList("SUM", "SUM0", "COUNT", "MAX", "MIN"));
 
-    /** Native v1 aggregate-argument types for SUM/MAX/MIN. */
+    /**
+     * Native v1 aggregate-argument types for SUM/SUM0/MAX/MIN (COUNT accepts
+     * any whitelisted column type - it only counts rows). 2026-12-29 SIT
+     * OverAggregate_009: INTEGER added next to BIGINT - the native
+     * SumFunction and MinMaxFunction both dispatch INT through their long
+     * paths, and the INT aggregates are what the SIT query exercises.
+     */
     private static final Set<String> NATIVE_AGG_ARG_TYPES =
             new HashSet<>(Arrays.asList("BIGINT", "INTEGER"));
 
@@ -395,11 +401,14 @@ public class StreamExecOverAggregate extends ExecNodeBase<RowData>
 
         // OmniStream native path: only the v1 whitelist (UNBOUNDED PRECEDING or
         // ROWS/RANGE N PRECEDING over proc-time or a TIMESTAMP(3) event-time
-        // order key, plain single-argument SUM/COUNT over BIGINT or INTEGER plus MAX/MIN
-        // on the unbounded frame only, native key types, no constant aggregate
-        // arguments / FILTER / DISTINCT) receives the JSON description;
-        // everything else keeps the plain planner description and falls back
-        // to Java at graph-validation time.
+        // order key, plain single-argument SUM/SUM0/MAX/MIN over BIGINT/INTEGER
+        // plus COUNT, native key types, no constant aggregate arguments /
+        // FILTER / DISTINCT) receives the JSON description; everything else
+        // keeps the plain planner description and falls back to Java at
+        // graph-validation time. MAX/MIN are eligible on every frame since
+        // 2026-12-29 (SIT OverAggregate_009): the native MinMaxFunction keeps
+        // a keyed value->count multiset so bounded-frame eviction can retract
+        // correctly.
         if (isNativeEligible(
                 unboundedFrame,
                 boundedRowsFrame,
@@ -542,23 +551,18 @@ public class StreamExecOverAggregate extends ExecNodeBase<RowData>
                 }
             }
         }
-        final boolean boundedFrame = boundedRowsFrame || boundedRangeFrame;
         for (AggregateCall aggCall : group.getAggCalls()) {
             String functionName = extractAggFunctionName(aggCall);
             if (!NATIVE_AGG_FUNCTIONS.contains(functionName)) {
                 return false;
             }
-            // The bounded frames (ROWS N PRECEDING / RANGE <interval> PRECEDING)
-            // retract evicted inputs, but the native MinMaxFunction has no
-            // retract implementation (Java uses MaxWithRetract/MinWithRetract
-            // there), so a bounded MAX/MIN would silently keep a stale value
-            // after eviction. Unbounded never retracts, so MAX/MIN stay
-            // eligible there. Defense in depth: the C++ bounded operators
-            // reject MAX/MIN at construction and ValidateOverAggOPStrategy
-            // rejects them in the injected JSON (2026-11-25 review).
-            if (boundedFrame && ("MAX".equals(functionName) || "MIN".equals(functionName))) {
-                return false;
-            }
+            // 2026-12-29 SIT OverAggregate_009: MAX/MIN are eligible on the
+            // bounded frames too - the native MinMaxFunction now keeps a
+            // keyed value->count multiset (the Java MaxWithRetract/
+            // MinWithRetract MapView shape) so retract() recomputes the
+            // extreme after eviction. Numeric argument types only (the
+            // NATIVE_AGG_ARG_TYPES gate below); the C++ bounded operators
+            // still reject non-numeric MAX/MIN at construction.
             // v1 has no FILTER / DISTINCT support in the native operator.
             if (aggCall.filterArg >= 0 || aggCall.isDistinct()) {
                 return false;

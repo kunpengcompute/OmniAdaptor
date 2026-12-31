@@ -81,7 +81,13 @@ public class ValidateOverAggOPStrategy extends AbstractValidateOperatorStrategy 
             "MAX",
             "MIN"));
 
-    /** v1 aggregate-argument types for SUM/MAX/MIN (COUNT accepts any whitelisted type). */
+    /**
+     * v1 aggregate-argument types for SUM/SUM0/MAX/MIN (COUNT accepts any
+     * whitelisted column type - it only counts rows). 2026-12-29 SIT
+     * OverAggregate_009: INTEGER added next to BIGINT, in sync with the
+     * planner-side NATIVE_AGG_ARG_TYPES and the native SumFunction /
+     * MinMaxFunction INT dispatch.
+     */
     private static final List<String> SUPPORT_AGG_ARG_TYPES = Arrays.asList("BIGINT", "INTEGER");
 
     private static final List<String> SUPPORT_PARTITION_KEY_TYPES =
@@ -207,22 +213,14 @@ public class ValidateOverAggOPStrategy extends AbstractValidateOperatorStrategy 
                 LOG.info("OverAggregate does not support aggCall {}", name);
                 return false;
             }
-            // The bounded frames retract evicted inputs, but the native
-            // MinMaxFunction has no retract implementation (Java uses
-            // MaxWithRetract/MinWithRetract there), so a bounded MAX/MIN
-            // would silently keep a stale value after eviction. The unbounded
-            // frame never retracts, so MAX/MIN stay valid there. This applies
-            // to EVERY bounded marker - processing time and event time alike:
-            // the planner's isNativeEligible gate is bound to the frame shape
-            // (ROWS/RANGE) and rejects both, so this defense-in-depth check
-            // must stay in sync with it (mirrors the C++ bounded operators'
-            // construction-time rejection; 2026-11-25 / 2026-12-10 reviews).
-            if ((rowsBoundedFrame || rangeBoundedFrame || rowTimeRowsBoundedFrame || rowTimeRangeBoundedFrame)
-                    && ("MAX".equals(functionName) || "MIN".equals(functionName))) {
-                LOG.info("OverAggregate bounded frames do not support MAX/MIN (no native retract): {}", name);
-                return false;
-            }
-
+            // 2026-12-29 SIT OverAggregate_009: MAX/MIN are supported on the
+            // bounded frames too - the native MinMaxFunction keeps a keyed
+            // value->count multiset (the Java MaxWithRetract/MinWithRetract
+            // MapView shape) so retract() recomputes the extreme after
+            // eviction. This applies to every frame shape (processing time
+            // and event time alike); numeric argument types only (the
+            // SUPPORT_AGG_ARG_TYPES gate below) - the C++ bounded operators
+            // still reject non-numeric MAX/MIN at construction.
             List<Integer> argIndexes = (ArrayList<Integer>) aggregateCallMap.get("argIndexes");
             if (argIndexes != null && !argIndexes.isEmpty()) {
                 if (argIndexes.size() > 1) {

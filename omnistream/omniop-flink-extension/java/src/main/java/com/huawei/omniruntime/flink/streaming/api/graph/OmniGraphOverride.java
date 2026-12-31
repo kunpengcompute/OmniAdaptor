@@ -426,7 +426,7 @@ public final class OmniGraphOverride {
                 String operatorName = node.getOperatorName();
                 boolean isWindow = operatorName != null && operatorName.contains("Window");
                 nowChainDoSplit = nowChainDoSplit || isWindow
-                        || isRowTimeSort(node) || isRowTimeIntervalJoin(node)
+                        || isRowTimeSort(node) || requiresRowTimeSplit(node)
                         || containsCurrentWatermark(node);
             }
             vertexConfig.setSplitWatermark(otherChainDoSplit || nowChainDoSplit);
@@ -443,8 +443,8 @@ public final class OmniGraphOverride {
     }
 
     /**
-     * Detect a native row-time interval join from its operator description
-     * ({@code "operator":"RowTimeIntervalJoin"}).
+     * Detect native row-time OVER functions and interval joins from their descriptions
+     * so that late rows in the same batch see the preceding watermark.
      *
      * <p>Row-time interval join keeps caches keyed by event time and emits outer-join padding from
      * event-time timers, so it must observe watermarks interleaved with the exact rows at which the
@@ -455,16 +455,23 @@ public final class OmniGraphOverride {
      * relative to Flink's row-by-row execution. Proc-time interval join is intentionally excluded
      * because it does not depend on event-time watermarks.
      */
-    private static boolean isRowTimeIntervalJoin(StreamNode node)
+    private static boolean requiresRowTimeSplit(StreamNode node)
     {
         String operatorDescription = node.getOperatorDescription();
         if (operatorDescription == null || !operatorDescription.trim().startsWith("{")) {
             return false;
         }
         Map<String, Object> descriptionMap = toJsonMap(operatorDescription);
-        return descriptionMap != null
-                && "RowTimeIntervalJoin".equals(descriptionMap.get("operator"))
-                && Boolean.TRUE.equals(descriptionMap.get("isEventTime"));
+        if (descriptionMap == null) {
+            return false;
+        }
+        Object function = descriptionMap.get("processFunction");
+        return "RowTimeRangeUnboundedPrecedingFunction".equals(function)
+                || "RowTimeRowsUnboundedPrecedingFunction".equals(function)
+                || "RowTimeRangeBoundedPrecedingFunction".equals(function)
+                || "RowTimeRowsBoundedPrecedingFunction".equals(function)
+                || ("RowTimeIntervalJoin".equals(descriptionMap.get("operator"))
+                        && Boolean.TRUE.equals(descriptionMap.get("isEventTime")));
     }
 
     private static boolean containsCurrentWatermark(StreamNode node)
